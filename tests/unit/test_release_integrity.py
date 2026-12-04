@@ -182,6 +182,89 @@ class RepairAndStatusTests(unittest.TestCase):
         moved=[x for r in repairs for x in (r/"payload").rglob("*") if x.is_file()]
         self.assertEqual(len(moved),2)
 
+    def test_verified_payload_closes_interrupted_repair_without_rewriting_history(self):
+        target=self.payload/"extensionops.py"
+        target.write_bytes(b"modified")
+        real=ins.atomic
+        def interrupt(path,obj):
+            if path.name=="repair.json" and obj.get("phase")=="verified":
+                raise OSError("Interrupted before final record")
+            real(path,obj)
+        with ins.locked(self.root):
+            with patch.object(ins,"atomic",side_effect=interrupt),self.assertRaisesRegex(OSError,"Interrupted"):
+                ins.repair(self.root,self.version,self.archive,self.digest)
+            verified=ins.verify(self.root,self.version)
+            records=list((self.root/"quarantine").glob("*/repair.json"));self.assertEqual(len(records),1)
+            first=records[0];raw=first.read_bytes()
+            self.assertEqual(ins.read(first)["phase"],"repairing")
+            result=ins.repair(self.root,self.version)
+            self.assertEqual((result["state"],result["changed"],result["continues"]),("verified",False,[first.parent.name]))
+            record=ins.read(Path(result["quarantine"])/"repair.json")
+            self.assertEqual(record["continues_sha256"],{first.parent.name:ins.sha(raw)})
+            self.assertEqual(record["receipt"],verified)
+            self.assertEqual(record["observed"],"payload_verified_against_receipt")
+            for k in ("moved","restored","planned_moves","removed_empty_directories"):self.assertEqual(record[k],[])
+            self.assertEqual(first.read_bytes(),raw)
+            self.assertEqual((first.parent/"payload/extensionops.py").read_bytes(),b"modified")
+            self.assertEqual(ins.repair(self.root,self.version),{"state":"verified","version":self.version,"changed":False})
+            self.assertEqual(len(list((self.root/"quarantine").glob("*/repair.json"))),2)
+            self.contaminate()
+            self.assertEqual(ins.repair(self.root,self.version)["continues"],[])
+            self.assertEqual(first.read_bytes(),raw)
+
+    def test_deeply_nested_historical_record_does_not_block_repair(self):
+        entry=self.root/"quarantine"/(self.version+"-"+"a"*32)
+        entry.mkdir(parents=True)
+        historical=entry/"repair.json";raw=b"["*10000+b"0"+b"]"*10000
+        historical.write_bytes(raw)
+        with ins.locked(self.root):
+            self.assertEqual(ins.repair(self.root,self.version),{"state":"verified","version":self.version,"changed":False})
+            self.contaminate()
+            result=ins.repair(self.root,self.version)
+            self.assertEqual(result["state"],"repaired")
+            self.assertEqual(result["continues"],[])
+            ins.verify(self.root,self.version)
+        self.assertEqual(historical.read_bytes(),raw)
+
+    def test_repair_links_are_scoped_and_digest_bound(self):
+        commit=ins.verify(self.root,self.version)["commit"]
+        store=self.root/"quarantine"
+        def record(name,**fields):
+            entry=store/name;entry.mkdir(parents=True,exist_ok=True)
+            path=entry/"repair.json"
+            data={"schema":1,"version":self.version,"commit":commit,"phase":"repairing",**fields}
+            ins.atomic(path,data)
+            return path
+        a=self.version+"-"+"a"*32;b=self.version+"-"+"b"*32
+        intent=record(a);raw=intent.read_bytes();digest=ins.sha(raw)
+        record(self.version+"-"+"c"*32,commit="f"*40)
+        record(self.version+"-other-"+"d"*32)
+        closure=record(b,phase="verified",continues=[a],continues_sha256=None)
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{a:digest})
+        record(b,phase="verified",continues=[a],continues_sha256={a:"0"*64})
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{a:digest})
+        record(b,phase="verified",continues=[a],continues_sha256={a:digest})
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{})
+        intent.write_bytes(raw+b" ")
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{a:ins.sha(raw+b" ")})
+        record(b,phase="verified",continues=[a])
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{})
+        self.assertTrue(closure.exists())
+
+    def test_completed_repair_does_not_repeat_historical_links(self):
+        self.contaminate()
+        def interrupt(source,target):raise OSError("before move")
+        with ins.locked(self.root):
+            with patch.object(Path,"rename",interrupt),self.assertRaisesRegex(OSError,"before move"):
+                ins.repair(self.root,self.version)
+            prior=list((self.root/"quarantine").glob("*/repair.json"))[0];raw=prior.read_bytes()
+            final=ins.repair(self.root,self.version)
+            self.assertEqual(final["continues"],[prior.parent.name])
+            self.assertEqual(ins.read(Path(final["quarantine"])/"repair.json")["continues_sha256"],{prior.parent.name:ins.sha(raw)})
+            self.contaminate()
+            self.assertEqual(ins.repair(self.root,self.version)["continues"],[])
+            self.assertEqual(prior.read_bytes(),raw)
+
     def test_repair_removes_only_directories_it_emptied_and_records_them(self):
         self.contaminate()
         preexisting=self.payload/"docs/empty";preexisting.mkdir(parents=True)
