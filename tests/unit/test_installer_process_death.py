@@ -130,6 +130,7 @@ class InstallerProcessDeathTests(unittest.TestCase):
         records=list((self.root/'quarantine').glob(TWO+'-*/repair.json'))
         self.assertEqual(len(records),1)
         record=ins.read(records[0]);quarantine=records[0].parent/'payload'/'extensionops.py'
+        first=records[0];first_bytes=first.read_bytes()
         self.assertEqual(record['phase'],'verified' if boundary=='repair-verified' else 'repairing')
         self.assertEqual(record['planned_moves'],[{'path':'extensionops.py','sha256':ins.sha(damaged)}])
         if boundary=='repair-repairing':self.assertEqual(target.read_bytes(),damaged);self.assertFalse(quarantine.exists())
@@ -138,7 +139,19 @@ class InstallerProcessDeathTests(unittest.TestCase):
             if boundary=='damaged-quarantined':self.assertFalse(target.exists())
             else:self.assertEqual(ins.sha(target.read_bytes()),original['files']['extensionops.py'])
         with ins.locked(self.root):result=ins.repair(self.root,TWO,self.two,self.h2)
-        self.assertIn(result['state'],('repaired','verified'))
+        needs_repair=boundary in ('repair-repairing','damaged-quarantined')
+        self.assertEqual(result['state'],'repaired' if needs_repair else 'verified')
+        self.assertEqual(first.read_bytes(),first_bytes)
+        records_after=list((self.root/'quarantine').glob(TWO+'-*/repair.json'))
+        # A verification-only continuation is optional for the older preview
+        # runtime and required by the separate repair evidence change.
+        if needs_repair:
+            self.assertEqual(result['continues'],[first.parent.name])
+            self.assertEqual(len(records_after),2)
+        elif boundary=='repair-verified':self.assertEqual(len(records_after),1)
+        else:
+            self.assertIn(len(records_after),(1,2))
+            if len(records_after)==2:self.assertEqual(result['continues'],[first.parent.name])
         self.assertEqual(ins.verify(self.root,TWO),original)
         retained=list((self.root/'quarantine').glob(TWO+'-*/payload/extensionops.py'))
         self.assertEqual(len(retained),1)
