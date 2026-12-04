@@ -44,6 +44,7 @@ function openBrowser(dir){
  const exe=path.join(process.env['ProgramFiles(x86)'],'Microsoft','Edge','Application','msedge.exe');
  const p=spawn(exe,['--headless=new','--remote-debugging-pipe','--enable-unsafe-extension-debugging','--no-first-run','--no-default-browser-check','--user-data-dir='+dir,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
  let buffer=Buffer.alloc(0),id=0,closed=false,processExited=false,exitCode=null,closeAttempted=false,verified=false,spawned=false,noChild=false,spawnError;
+ let exitSignal=null;
  const pending=new Map();
  const abort=e=>{closed=true;for(const q of pending.values()){clearTimeout(q.timer);q.reject(e)}pending.clear()};
  // A launch error before a spawn event with no PID proves only that
@@ -52,7 +53,7 @@ function openBrowser(dir){
  const ready=new Promise(resolve=>{settleReady=resolve});
  p.once('spawn',()=>{spawned=true;settleReady(true)});
  const exited=new Promise(resolve=>{
-  p.once('exit',code=>{exitCode=code;processExited=true;abort(Error('Edge exited'));settleReady(false);resolve()});
+  p.once('exit',(code,signal)=>{exitCode=code;exitSignal=signal;processExited=true;abort(Error('Edge exited'));settleReady(false);resolve()});
   p.on('error',e=>{
    spawnError=e;
    if(!spawned){
@@ -83,9 +84,16 @@ function openBrowser(dir){
   if(verified)return;
   if(closeAttempted||closed)fail('Browser connection lost or close outcome uncertain');
   closeAttempted=true;
-  try{await send('Browser.close')}catch(e){if(!closed)throw e}
+  let closeOutcome='acknowledged';
+  try{await send('Browser.close')}catch(e){if(!closed)throw e;closeOutcome='rejected_after_abort'}
   await Promise.race([exited,sleep(8000)]);
-  if(!processExited||exitCode!==0)fail('Graceful Edge exit unconfirmed');
+  if(!processExited||exitCode!==0){
+   console.error(JSON.stringify({event:'shutdown_root_unconfirmed',
+    reason:!processExited?'exit_deadline':exitCode===null?'exit_without_code':'nonzero_exit',
+    closeOutcome,exitObserved:processExited,exitCode:Number.isSafeInteger(exitCode)?exitCode:null,
+    signal:typeof exitSignal==='string'&&/^SIG[A-Z0-9]{1,16}$/.test(exitSignal)?exitSignal:null}));
+   fail('Graceful Edge exit unconfirmed');
+  }
   verified=await post.shutdownVerified({graceful:true,exited:processExited,dir,pid:p.pid,
     onObservation:diagnostic=>{
      if(!diagnostic.verified||diagnostic.observations.some(x=>x.unknown>0))console.error(JSON.stringify({event:'shutdown_inventory',...diagnostic}));

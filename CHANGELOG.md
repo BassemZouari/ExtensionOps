@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Begin the stable-release engineering program with explicit scope and qualification gates.
+- Distinguish conservative root-exit and migration-recovery refusals using sanitized diagnostic evidence; no change to safety predicates or retry policy.
 
 ## 0.2.2-preview.1
 

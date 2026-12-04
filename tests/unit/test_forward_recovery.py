@@ -1,5 +1,9 @@
 """Compatible fallback and forward publication interruption tests."""
 from pathlib import Path
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import sys
 import unittest
 from unittest.mock import patch
 import test_migration_runtime as fixture
@@ -88,3 +92,62 @@ class ForwardTests(unittest.TestCase):
         self.assertEqual(self.publish()["state"],"fallback_published")
         tx.verify(self.dest,self.dest/"extension",self.fallback)
         self.assertEqual(fr.load(self.dest,self.tid)["phase"],"published")
+
+    def test_refusal_diagnostics_distinguish_exact_predicates_without_mutation(self):
+        self.rejected()
+        original=dict(self.current)
+        journal=(self.dest/"transaction.json").read_bytes()
+        request=(self.channel/app.REQUEST).read_bytes()
+        runtime=self.record()
+        cases=(
+            (dict(original,connected=False),original,(False,True,True,True)),
+            (dict(original,boot="f"*32),original,(True,False,True,True)),
+            (original,dict(original,connected=False),(True,True,False,True)),
+            (dict(original,migration_activate=False),original,(True,True,True,False)),
+            ({"connected":False},original,(False,False,True,False)),
+        )
+        for outer,inner,expected in cases:
+            with self.subTest(expected=expected):
+                stream=io.StringIO()
+                with patch.object(b,"status_at",side_effect=[outer,inner]) as status,redirect_stderr(stream):
+                    with self.assertRaisesRegex(RuntimeError,"^Current cooperating worker with exact rejected health required$"):
+                        fr.failure(self.dest,self.original,runtime)
+                self.assertEqual(status.call_count,2)
+                diagnostic=json.loads(stream.getvalue())
+                self.assertEqual(diagnostic["event"],"forward_recovery_refused")
+                self.assertEqual(diagnostic["checks"],dict(zip(("activation_acknowledged","worker_boot_matches",
+                    "rejected_health_current","activate_hook_available"),expected)))
+                self.assertTrue(all(type(v) is bool for v in diagnostic["checks"].values()))
+                self.assertTrue(all(type(v) is bool for k,v in diagnostic.items() if k not in ("event","checks")))
+                self.assertNotIn(self.eid,stream.getvalue())
+                self.assertNotIn(self.tid,stream.getvalue())
+                self.assertNotIn(original["ack"],stream.getvalue())
+                self.assertNotIn(original["boot"],stream.getvalue())
+                self.assertNotIn(original["build"],stream.getvalue())
+                self.assertNotIn(str(self.dest),stream.getvalue())
+                self.assertEqual((self.dest/"transaction.json").read_bytes(),journal)
+                self.assertEqual((self.channel/app.REQUEST).read_bytes(),request)
+                self.assertFalse(fr.path(self.dest,self.tid).exists())
+                tx.verify(self.dest,self.dest/"extension",self.original["new"])
+        self.assertEqual(fr.failure(self.dest,self.original,runtime),self.receipt("failed"))
+
+    def test_refusal_diagnostic_failure_cannot_change_error_or_stdout(self):
+        self.rejected()
+        original=dict(self.current,migration_activate=False)
+        journal=(self.dest/"transaction.json").read_bytes()
+        request=(self.channel/app.REQUEST).read_bytes()
+        runtime=self.record()
+        class BrokenStream:
+            def write(self,*args):raise OSError("diagnostic output unavailable")
+        for stream in (None,BrokenStream()):
+            with self.subTest(stream=type(stream).__name__):
+                output=io.StringIO()
+                with patch.object(b,"status_at",return_value=original) as status,patch.object(sys,"stderr",stream),redirect_stdout(output):
+                    with self.assertRaisesRegex(RuntimeError,"^Current cooperating worker with exact rejected health required$"):
+                        fr.failure(self.dest,self.original,runtime)
+                self.assertEqual(status.call_count,2)
+                self.assertEqual(output.getvalue(),"")
+                self.assertEqual((self.dest/"transaction.json").read_bytes(),journal)
+                self.assertEqual((self.channel/app.REQUEST).read_bytes(),request)
+        self.assertFalse(fr.path(self.dest,self.tid).exists())
+        tx.verify(self.dest,self.dest/"extension",self.original["new"])

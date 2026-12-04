@@ -311,6 +311,37 @@ def ancestors(names):
     for n in names:out.update(PurePosixPath(n).parents)
     return out
 
+def incomplete_repairs(root,v,commit):
+    """Find unclosed repair intents; historical records are never rewritten.
+
+    A verified continuation establishes payload verification, not the exact
+    steps taken by an interrupted repair. Ignore other versions/commits and
+    unreadable or malformed records rather than certify their history.
+    """
+    store=root/"quarantine"
+    if not wp.existing(store):return {}
+    require(store.is_dir(),"Invalid quarantine directory")
+    pending={};closed=[]
+    for entry in sorted(store.iterdir()):
+        if not re.fullmatch(re.escape(v)+r"-[a-f0-9]{32}",entry.name):continue
+        path=entry/"repair.json"
+        if not wp.existing(path):continue
+        try:
+            raw=path.read_bytes();record=json.loads(raw)
+        except (OSError,ValueError,RecursionError):continue
+        if not (isinstance(record,dict) and type(record.get("schema")) is int and record["schema"]==1
+                and record.get("version")==v and record.get("commit")==commit):continue
+        if record.get("phase")=="repairing":pending[entry.name]=sha(raw)
+        elif record.get("phase")=="verified":
+            links=record.get("continues",[]);digests=record.get("continues_sha256")
+            if isinstance(links,list) and all(isinstance(n,str) for n in links):
+                # Legacy completed records have names but no intent digests.
+                if "continues_sha256" not in record:closed.extend((n,None) for n in links)
+                elif isinstance(digests,dict):closed.extend((n,digests.get(n)) for n in links if isinstance(digests.get(n),str))
+    for name,digest in closed:
+        if name in pending and (digest is None or pending[name]==digest):del pending[name]
+    return pending
+
 def repair(root,v,archive=None,expected=None):
     """Restore an installed payload to its exact receipt, retaining evidence.
 
@@ -336,21 +367,30 @@ def repair(root,v,archive=None,expected=None):
             require(rel in files and sha(files[rel])==r["files"][rel],"Archive lacks receipted file: "+rel)
             restore[rel]=files[rel]
     if not found["unexpected"] and not damaged:
-        verify_payload(p,v)
-        return {"state":"verified","version":v,"changed":False}
+        verified=verify_payload(p,v)
+        require(verified==r,"Installation receipt changed during verification")
+        prior=incomplete_repairs(root,v,r["commit"])
+        result={"state":"verified","version":v,"changed":False}
+        if prior:
+            # This invocation observed verification, not any historical move.
+            # Publish a separate continuation; preserve the old intent bytes.
+            quarantine=wp.mkdir(root/"quarantine"/(v+"-"+uuid.uuid4().hex))
+            record={"schema":1,"version":v,"commit":r["commit"],"phase":"verified",
+                    "unexpected":[],"modified":[],"missing":[],"planned_moves":[],
+                    "moved":[],"restored":[],"removed_empty_directories":[],
+                    "continues":list(prior),"continues_sha256":prior,
+                    "observed":"payload_verified_against_receipt",
+                    "receipt":verified}
+            atomic(quarantine/"repair.json",record)
+            result.update(continues=list(prior),quarantine=str(quarantine))
+        return result
     store=wp.mkdir(root/"quarantine")
-    # Link earlier interrupted repairs of this version; their moved bytes stay
-    # in their own quarantine folders.
-    earlier=[]
-    for entry in sorted(store.iterdir()):
-        if entry.name.startswith(v+"-") and wp.existing(entry/"repair.json"):
-            try:
-                if read(entry/"repair.json").get("phase")!="verified":earlier.append(entry.name)
-            except (OSError,ValueError,RuntimeError):earlier.append(entry.name)
+    prior=incomplete_repairs(root,v,r["commit"])
+    earlier=list(prior)
     quarantine=wp.mkdir(store/(v+"-"+uuid.uuid4().hex))
     planned=[{"path":rel,"sha256":sha((p/Path(rel)).read_bytes())} for rel in found["unexpected"]+found["modified"]]
     record={"schema":1,"version":v,"commit":r["commit"],"phase":"repairing",**found,
-            "planned_moves":planned,"continues":earlier}
+            "planned_moves":planned,"continues":earlier,"continues_sha256":prior}
     atomic(quarantine/"repair.json",record)
     moved=[]
     for item in planned:
