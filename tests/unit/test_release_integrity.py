@@ -212,8 +212,47 @@ class RepairAndStatusTests(unittest.TestCase):
             self.assertEqual(ins.repair(self.root,self.version)["continues"],[])
             self.assertEqual(first.read_bytes(),raw)
 
+    def test_deeply_nested_historical_record_does_not_block_repair(self):
+        entry=self.root/"quarantine"/(self.version+"-"+"a"*32)
+        entry.mkdir(parents=True)
+        historical=entry/"repair.json";raw=b"["*10000+b"0"+b"]"*10000
+        historical.write_bytes(raw)
+        with ins.locked(self.root):
+            self.assertEqual(ins.repair(self.root,self.version),{"state":"verified","version":self.version,"changed":False})
+            self.contaminate()
+            result=ins.repair(self.root,self.version)
+            self.assertEqual(result["state"],"repaired")
+            self.assertEqual(result["continues"],[])
+            ins.verify(self.root,self.version)
+        self.assertEqual(historical.read_bytes(),raw)
+
+    def test_repair_links_are_scoped_and_digest_bound(self):
+        commit=ins.verify(self.root,self.version)["commit"]
+        store=self.root/"quarantine"
+        def record(name,**fields):
+            entry=store/name;entry.mkdir(parents=True,exist_ok=True)
+            path=entry/"repair.json"
+            data={"schema":1,"version":self.version,"commit":commit,"phase":"repairing",**fields}
+            ins.atomic(path,data)
+            return path
+        a=self.version+"-"+"a"*32;b=self.version+"-"+"b"*32
+        intent=record(a);raw=intent.read_bytes();digest=ins.sha(raw)
+        record(self.version+"-"+"c"*32,commit="f"*40)
+        record(self.version+"-other-"+"d"*32)
+        closure=record(b,phase="verified",continues=[a],continues_sha256=None)
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{a:digest})
+        record(b,phase="verified",continues=[a],continues_sha256={a:"0"*64})
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{a:digest})
+        record(b,phase="verified",continues=[a],continues_sha256={a:digest})
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{})
+        intent.write_bytes(raw+b" ")
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{a:ins.sha(raw+b" ")})
+        record(b,phase="verified",continues=[a])
+        self.assertEqual(ins.incomplete_repairs(self.root,self.version,commit),{})
+        self.assertTrue(closure.exists())
+
     def test_completed_repair_does_not_repeat_historical_links(self):
-        p=self.contaminate();original=Path.rename
+        self.contaminate()
         def interrupt(source,target):raise OSError("before move")
         with ins.locked(self.root):
             with patch.object(Path,"rename",interrupt),self.assertRaisesRegex(OSError,"before move"):

@@ -328,7 +328,7 @@ def incomplete_repairs(root,v,commit):
         if not wp.existing(path):continue
         try:
             raw=path.read_bytes();record=json.loads(raw)
-        except (OSError,ValueError):continue
+        except (OSError,ValueError,RecursionError):continue
         if not (isinstance(record,dict) and type(record.get("schema")) is int and record["schema"]==1
                 and record.get("version")==v and record.get("commit")==commit):continue
         if record.get("phase")=="repairing":pending[entry.name]=sha(raw)
@@ -336,7 +336,7 @@ def incomplete_repairs(root,v,commit):
             links=record.get("continues",[]);digests=record.get("continues_sha256")
             if isinstance(links,list) and all(isinstance(n,str) for n in links):
                 # Legacy completed records have names but no intent digests.
-                if digests is None:closed.extend((n,None) for n in links)
+                if "continues_sha256" not in record:closed.extend((n,None) for n in links)
                 elif isinstance(digests,dict):closed.extend((n,digests.get(n)) for n in links if isinstance(digests.get(n),str))
     for name,digest in closed:
         if name in pending and (digest is None or pending[name]==digest):del pending[name]
