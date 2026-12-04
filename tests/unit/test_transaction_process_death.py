@@ -1,8 +1,9 @@
 """Actual process-exit interruption at real ordinary transaction boundaries.
 
 Only the browser-facing reload and status are synthetic. The child uses the
-real transaction, filesystem and kernel-lock paths. No browser or registry
-registration is performed by these tests.
+real transaction, filesystem and kernel-lock paths. Each interruption is
+after a completed filesystem call, not inside a write or during power loss.
+No browser or registry registration is performed by these tests.
 """
 import json
 import os
@@ -27,7 +28,7 @@ from unittest.mock import patch
 sys.path.insert(0,sys.argv[1])
 import bridge as b
 import transaction as tx
-root=Path(sys.argv[2]); boundary=sys.argv[3]
+root=Path(sys.argv[2]); boundary=sys.argv[3]; action=sys.argv[4]
 dest=root/'deployments'/'fixture'
 j=tx.journal(dest); old=j['old']; new=j['new']
 real_atomic=b.atomic; real_rename=Path.rename; real_unlink=Path.unlink
@@ -51,6 +52,7 @@ def rename(p,target):
     elif p==dest/'previous' and target==dest/'extension':stop('previous-to-live')
     elif p==dest/'previous' and target.parent==dest/'history':stop('previous-archived')
     elif p==dest/'extension' and target.parent==dest/'history':stop('candidate-rejected')
+    elif p==dest/j['work'] and target.parent==dest/'history':stop('staged-rejected')
     return result
 
 def unlink(p,*args,**kwargs):
@@ -67,13 +69,68 @@ def reload(eid,build,timeout):
 
 status={'connected':True,'build':old['build'],'boot':'a'*32}
 with patch.object(b,'atomic',side_effect=atomic),patch.object(Path,'rename',rename),patch.object(Path,'unlink',unlink),patch.object(tx,'wait_connected',return_value=status),patch.object(b,'status',return_value=status),patch.object(b,'_reload_locked',side_effect=reload):
-    tx.execute('activate','fixture',5)
+    if action=='recover':
+        with patch.object(tx,'wait_connected',side_effect=RuntimeError('Synthetic disconnected worker')),patch.object(b,'status',return_value={}):
+            tx.execute('recover','fixture',5)
+    else:tx.execute('activate','fixture',5)
 raise RuntimeError('Requested interruption was never reached')
 '''
 
+# phase, live, previous, staged candidate, history archive, metadata
+# Artifact names refer to exact preexisting digests, not just folder presence.
+LAYOUTS={
+    'journal-activating':('activating','old',None,'new',None,'old'),
+    'old-to-previous':('activating',None,'old','new',None,'old'),
+    'candidate-to-live':('activating','new','old',None,None,'old'),
+    'live-metadata':('activating','new','old',None,None,'new-retained'),
+    'journal-committing':('committing','new','old',None,None,'new-retained'),
+    'previous-archived':('committing','new',None,None,'previous','new-retained'),
+    'committed-metadata':('committing','new',None,None,'previous','new'),
+    'journal-removed':(None,'new',None,None,'previous','new'),
+    'journal-rolling_back':('rolling_back','new','old',None,None,'new-retained'),
+    'candidate-rejected':('rolling_back',None,'old',None,'rejected','new-retained'),
+    'previous-to-live':('rolling_back','old',None,None,'rejected','new-retained'),
+    'restored-metadata':('rolling_back','old',None,None,'rejected','old'),
+    'journal-rollback_pending':('rollback_pending','old',None,None,'rejected','old'),
+    'journal-rollback_verified':('rollback_verified','old',None,None,'rejected','old'),
+    # Interrupted recovery of a swap before the candidate reached live.
+    'staged-rejected':('rolling_back',None,'old',None,'rejected','old'),
+}
+
 class TransactionProcessDeathTests(unittest.TestCase):
+    def assert_layout(self,dest,journal,layout):
+        phase,live,previous,work,archive,metadata=layout
+        before=tx.journal(dest);old=journal['old'];new=journal['new'];tid=journal['id']
+        self.assertEqual(before['phase'] if before is not None else None,phase)
+        if before is not None:
+            self.assertEqual((before['id'],before['old'],before['new']),(tid,old,new))
+            if phase=='committing':
+                self.assertEqual(before['activation_receipt'],{'runtime_verified':True,'id':new['id'],'build':new['build']})
+            if phase=='rollback_verified':
+                self.assertEqual(before['rollback_receipt'],{'runtime_verified':True,'id':old['id'],'build':old['build']})
+        for folder,artifact in ((dest/'extension',live),(dest/'previous',previous),(dest/journal['work'],work)):
+            self.assertEqual(folder.exists(),artifact is not None,folder.name)
+            if artifact is not None:tx.verify(dest,folder,{'old':old,'new':new}[artifact])
+        history=dest/'history';expected=[] if archive is None else [tid+'-'+archive]
+        self.assertEqual(sorted(p.name for p in history.iterdir()) if history.exists() else [],expected)
+        if archive:tx.verify(dest,history/expected[0],old if archive=='previous' else new)
+        expected_meta=old if metadata=='old' else dict(new,previous_retained=metadata=='new-retained')
+        self.assertEqual(b.read(dest/'staged.json'),expected_meta)
+        self.assertEqual(list(dest.glob('*.tmp')),[])
+        self.assertEqual(sorted(p.name for p in dest.glob('staging-*')),[journal['work']] if work else [])
+
+    def run_child(self,root,dest,journal,boundary,child_reloads,action):
+        # Do not inherit application-specific state/admission overrides.
+        env={k:v for k,v in os.environ.items() if not k.upper().startswith('EXTENSIONOPS_')}
+        env.update(EXTENSIONOPS_HOME=str(root),PYTHONDONTWRITEBYTECODE='1')
+        proc=subprocess.run([sys.executable,'-B','-c',CHILD,str(fixture.REPO/'src'/'extensionops'),str(root),boundary,action],env=env,capture_output=True,text=True,timeout=30,creationflags=subprocess.CREATE_NO_WINDOW)
+        self.assertEqual(proc.returncode,73,(proc.stdout,proc.stderr))
+        self.assertEqual(proc.stdout.splitlines(),['SYNTHETIC_RELOAD:'+journal[name]['build'] for name in child_reloads]+['DURABLE:'+boundary])
+        # Actual kernel locks must be available after the child has exited.
+        with tx.lock(dest),b.channel_lock(journal['old']['id']):pass
+
     # Explicit fixture per boundary: no sharing of durable state between cases.
-    def exercise(self,boundary,expected,child_reloads):
+    def exercise(self,boundary,expected,child_reloads,second=None):
         with tempfile.TemporaryDirectory(prefix='eo-crash-') as tmp:
             root=Path(tmp); source=root/'source'; source.mkdir()
             (source/'manifest.json').write_text(json.dumps({'manifest_version':3,'name':'Crash fixture','version':'1.0','background':{'service_worker':'worker.js'}}),encoding='utf8')
@@ -86,21 +143,12 @@ class TransactionProcessDeathTests(unittest.TestCase):
                 (source/'worker.js').write_text('// candidate',encoding='utf8')
                 st.stage('fixture',source)
                 journal=tx.journal(dest); new=journal['new']; tid=journal['id']
-                env=dict(os.environ,EXTENSIONOPS_HOME=str(root),PYTHONDONTWRITEBYTECODE='1')
-                proc=subprocess.run([sys.executable,'-B','-c',CHILD,str(fixture.REPO/'src'/'extensionops'),str(root),boundary],env=env,capture_output=True,text=True,timeout=30,creationflags=subprocess.CREATE_NO_WINDOW)
-                self.assertEqual(proc.returncode,73,(proc.stdout,proc.stderr))
-                self.assertEqual(proc.stdout.splitlines(),['SYNTHETIC_RELOAD:'+({'old':old,'new':new}[name]['build']) for name in child_reloads]+['DURABLE:'+boundary])
-                # Kernel locks must be available to the new process after exit.
-                with tx.lock(dest),b.channel_lock(old['id']):pass
-                before=tx.journal(dest)
-                if expected=='staged':
-                    self.assertEqual(before['phase'],'activating')
-                elif expected=='committed':
-                    self.assertEqual(before['phase'],'committing')
-                elif expected=='idle':
-                    self.assertIsNone(before)
-                else:
-                    self.assertIsNotNone(before)
+                self.run_child(root,dest,journal,boundary,child_reloads,'activate')
+                self.assert_layout(dest,journal,LAYOUTS[boundary])
+                if second is not None:
+                    second_boundary,second_layout=second
+                    self.run_child(root,dest,journal,second_boundary,(),'recover')
+                    self.assert_layout(dest,journal,second_layout)
                 # No live browser: permit disk-only recovery, never a reload.
                 # A durable rollback receipt permits completion without new I/O.
                 with patch.object(tx,'wait_connected',side_effect=RuntimeError('Synthetic disconnected worker')),patch.object(b,'status',return_value={}),patch.object(b,'_reload_locked') as reload:
@@ -113,7 +161,10 @@ class TransactionProcessDeathTests(unittest.TestCase):
                         self.assertIsNotNone(tx.journal(dest))
                     elif expected=='staged':
                         self.assertEqual(tx.execute('recover','fixture',5)['state'],'staged')
+                        self.assertNotIn('prior_boots',tx.journal(dest))
                     else:
+                        if expected in ('committed','rolled_back'):self.assertIs(result['runtime_verified'],True)
+                        if expected=='rolled_back':self.assertEqual(result['verification'],'nonce_acknowledged_reload')
                         self.assertEqual(tx.execute('recover','fixture',5)['state'],'idle')
                         self.assertIsNone(tx.journal(dest))
                     reload.assert_not_called()
@@ -128,8 +179,10 @@ class TransactionProcessDeathTests(unittest.TestCase):
                     tx.verify(dest,dest/'history'/(tid+'-rejected'),new)
                 self.assertFalse((dest/'previous').exists())
                 self.assertEqual(b.read(dest/'identity.json')['id'],old['id'])
-                self.assertEqual(b.read(dest/'staged.json')['build'],new['build'] if expected in ('committed','idle') else old['build'])
-                self.assertFalse((root/'channels'/old['id']/'request.json').exists())
+                # Synthetic reloads intentionally do not exercise mailbox I/O.
+                final_phase='staged' if expected=='staged' else 'rollback_pending' if expected=='rollback_pending' else None
+                is_commit=expected in ('committed','idle')
+                self.assert_layout(dest,journal,(final_phase,'new' if is_commit else 'old',None,'new' if expected=='staged' else None,None if expected=='staged' else 'previous' if is_commit else 'rejected','new' if is_commit else 'old'))
 
     def test_activation_and_commit_process_exit_matrix(self):
         cases=(('journal-activating','staged',()),
@@ -152,3 +205,18 @@ class TransactionProcessDeathTests(unittest.TestCase):
                ('journal-rollback_verified','rolled_back',('new','old')))
         for boundary,expected,reloads in cases:
             with self.subTest(boundary=boundary):self.exercise(boundary,expected,reloads)
+
+    def test_interrupted_recovery_process_exit_matrix(self):
+        # A second process exits inside real recovery after a prior process
+        # already left the activation interrupted. No new synthetic reloads
+        # are allowed in either the second child or the final recovery.
+        cases=(
+            ('old-to-previous',(), 'journal-rolling_back',('rolling_back',None,'old','new',None,'old'),'rollback_pending'),
+            ('old-to-previous',(), 'staged-rejected',LAYOUTS['staged-rejected'],'rollback_pending'),
+            ('candidate-to-live',(), 'candidate-rejected',('rolling_back',None,'old',None,'rejected','old'),'rollback_pending'),
+            ('live-metadata',(), 'previous-to-live',LAYOUTS['previous-to-live'],'rollback_pending'),
+            ('journal-committing',('new',), 'previous-archived',LAYOUTS['previous-archived'],'committed'),
+            ('previous-archived',('new',), 'committed-metadata',LAYOUTS['committed-metadata'],'committed'),
+        )
+        for first,reloads,second,layout,expected in cases:
+            with self.subTest(first=first,second=second):self.exercise(first,expected,reloads,(second,layout))
