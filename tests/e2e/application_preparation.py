@@ -1,5 +1,4 @@
 """Real Edge application preparation fixture, not an application migration."""
-import ctypes
 import argparse
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import json
@@ -15,6 +14,7 @@ import time
 import uuid
 
 from enrollment_session import BROWSER_SHUTDOWN_TIMEOUT
+from foreground_evidence import ForegroundProbe
 
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--publish",action="store_true",help="Qualify deferred migration publication in a disposable browser")
@@ -52,11 +52,7 @@ class Handler(BaseHTTPRequestHandler):
 
 server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
 threading.Thread(target=server.serve_forever,daemon=True).start()
-stop=threading.Event();focus=[]
-u=ctypes.windll.user32;u.GetForegroundWindow.restype=ctypes.c_void_p
-def sample():
-    while not stop.wait(.05):focus.append(u.GetForegroundWindow())
-threading.Thread(target=sample,daemon=True).start()
+foreground=ForegroundProbe()
 checks=[];manager=None;eid=None;provisioned=False;passed=False
 def check(name,ok):
     checks.append({"name":name,"passed":bool(ok)});print(json.dumps(checks[-1]),flush=True)
@@ -178,7 +174,9 @@ globalThis.extensionOpsLifecycle={
             except ValueError:pass
         responses.put(None)
     threading.Thread(target=reader,daemon=True).start()
-    check("isolated_session_ready",responses.get(timeout=45).get("ready"))
+    ready=responses.get(timeout=45)
+    check("isolated_session_ready",ready.get("ready"))
+    foreground.bind_root(ready.get("pid"))
     action("prepare-development");check("exact_identity",action("load",meta["path"])["result"]["id"]==eid)
     check("application_protocol_advertised",until(lambda:b.status(eid) if b.status(eid).get("connected") else None)["application_protocol"]==1)
     until(lambda:len([x for x in snapshot() if x["event"]=="admitted"])>len([x for x in snapshot() if x["event"]=="committed"]))
@@ -402,9 +400,9 @@ finally:
         manager.stdin.close()
         try:manager.wait(timeout=BROWSER_SHUTDOWN_TIMEOUT)
         except subprocess.TimeoutExpired:pass
-    server.shutdown();server.server_close();stop.set()
+    server.shutdown();server.server_close();focus=foreground.finish()
     if passed and not provisioned:shutil.rmtree(root)
-    evidence={"passed":passed,"checks":checks,"state_removed":not root.exists(),"foreground_transitions":sum(a!=b for a,b in zip(focus,focus[1:]))}
+    evidence={"passed":passed,"checks":checks,"state_removed":not root.exists(),"foreground_transitions":focus["transitions"],"foreground_evidence":focus}
     if not passed:evidence["retained_state"]=str(root)
     (REPO/"build"/(("migration-mcp-forward-acceptance.json" if args.recover else "migration-mcp-acceptance.json") if args.migration_mcp else ("migration-cli-forward-acceptance.json" if args.recover else "migration-cli-acceptance.json") if args.migration_cli else "migration-forward-recovery-acceptance.json" if args.recover else "migration-health-failure-acceptance.json" if args.fail_health else "migration-publication-acceptance.json" if args.publish else "application-preparation-acceptance.json")).write_text(json.dumps(evidence,indent=2),encoding="utf8")
     print(json.dumps(evidence),flush=True)
