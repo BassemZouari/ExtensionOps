@@ -1,0 +1,81 @@
+name: Windows CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Prepare canonical disposable test directory
+        shell: powershell
+        run: |
+          $testTemp = Join-Path $env:RUNNER_TEMP 'extensionops-tests'
+          New-Item -ItemType Directory -Path $testTemp -Force | Out-Null
+          $canonical = python -c "import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve(strict=True))" $testTemp
+          if ($LASTEXITCODE -ne 0) { throw 'Temporary directory canonicalization failed' }
+          "TEMP=$canonical" >> $env:GITHUB_ENV
+          "TMP=$canonical" >> $env:GITHUB_ENV
+      - name: Syntax checks
+        run: |
+          python -m compileall -q extensionops.py src scripts tests
+          node --check src/browsers/edge-isolated.cjs
+          node --check src/extensionops/dev-reload.js
+      - name: Build native host
+        shell: powershell
+        run: .\scripts\build-host.ps1
+      - name: Unit tests
+        run: python -m unittest discover -s tests/unit -v
+      - name: Disposable Edge integration
+        run: python tests/e2e/native_reload.py
+      - name: Strict enrollment observation and separate recovery
+        run: python tests/e2e/strict_enrollment.py
+      - name: Explicit restart-verified enrollment integration
+        run: python tests/e2e/restart_verified_enrollment.py
+      - name: Installed restart-verified enrollment integration
+        run: python tests/e2e/restart_verified_enrollment.py --installed
+      - name: Transactional deployment integration
+        run: python tests/e2e/transactional_deployment.py
+      - name: Nested classic worker transactional deployment
+        run: python tests/e2e/transactional_deployment.py --nested-worker
+      - name: Side-by-side installation integration
+        run: python tests/e2e/installation.py
+      - name: Installed release integrity, repair and execution reconciliation
+        run: python tests/e2e/release_integrity.py
+      - name: Disposable legacy migration and rollback
+        run: python tests/e2e/legacy_migration.py
+      - name: In-place native migration with storage continuity
+        run: python tests/e2e/legacy_migration.py --in-place
+      - name: Installed concurrent browser and transaction integration
+        run: python tests/e2e/transactional_deployment.py --installed
+      - name: Shared runtime state upgrade and rollback
+        run: python tests/e2e/transactional_deployment.py --installed --shared-state
+      - name: In-place adoption and subsequent managed update
+        run: python tests/e2e/legacy_migration.py --in-place --adopt
+      - name: Guarded in-place migration and retained artifact preservation
+        run: python tests/e2e/legacy_migration.py --in-place --adopt --guarded
+      - name: Installed guarded legacy adoption
+        run: python tests/e2e/legacy_migration.py --in-place --adopt --guarded --installed-adoption
+      - name: Installed adoption alongside independent deployment
+        run: python tests/e2e/legacy_migration.py --in-place --adopt --guarded --installed-adoption --coexistence
+      - name: Application preparation and migration preflight
+        run: python tests/e2e/application_preparation.py
+      - name: Deferred migration publication and IndexedDB import
+        run: python tests/e2e/application_preparation.py --publish --migration-cli
+      - name: Reject unhealthy migrated application without rollback
+        run: python tests/e2e/application_preparation.py --publish --fail-health
+      - name: Recover rejected migration with compatible fallback
+        run: python tests/e2e/application_preparation.py --publish --fail-health --recover --migration-cli

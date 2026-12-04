@@ -1,0 +1,18 @@
+# Managed deployment MCP (local stdio)
+
+The existing standalone MCP interface remains available with --allow-id. Managed deployments use explicit label-and-ID grants, separate from standalone grants. Launch a local task-specific server from a reviewed checkout with an absolute interpreter and checkout path and the correct EXTENSIONOPS_HOME environment. For example:
+
+```powershell
+python extensionops.py mcp --allow-managed fixture:EXTENSION_ID
+```
+
+Replace EXTENSION_ID with the exact 32-character extension ID from the reviewed development deployment. A managed grant permits status, activate, recover and rollback for that pair. Use --allow-managed-read LABEL:ID for status only; use --allow-id-read ID for standalone status only. The existing --allow-id and --allow-managed grants include mutations. Mixed grants for distinct identities are supported; overlapping identities or labels across grant classes are rejected. Read-only grants hide mutation tools and reject direct mutation calls server-side. Managed status acquires coordination locks but does not alter the journal or artifact. No grant allows staging arbitrary source paths, provisioning registry entries, opening browser windows or executing shell commands.
+
+Call dev_deployment_status with deployment=fixture. Use the returned transaction.id and transaction.new.artifact_sha256 as transaction_id and candidate_sha256 in a subsequent dev_deployment_activate, dev_deployment_recover or dev_deployment_rollback request. Supply timeout (integer seconds, 5..90) if needed. The adapter validates authorization and both stale guards before reconciling an existing request or mutating deployment state. It uses the same transaction boundary and kernel locks as the CLI. A repeated completed mutation is rejected as stale, rather than replayed.
+
+A failed activation returns isError=true with structured JSON evidence in content[0].text. `state: staged` with `changed: false` means the worker was not connected or ran an unexpected build and nothing was touched; retry once the browser is ready. `rolled_back` and `rollback_pending` mean the candidate was swapped in and failed. Read status again before recovery. A rollback_pending outcome is not successful runtime rollback; the worker must reconnect and recovery must confirm it. A recovered historical receipt does not establish current connectivity. Do not treat an arbitrary MCP timeout as permission to resubmit a mutation.
+
+This stdio server is local and task-scoped, not an authorization service for hostile processes under the same account. No remote gateway registration, persistent MCP configuration change, or live migration is implied. The adapter does not implement general MCP cancellation or concurrent dispatch. Use bounded client timeouts accounting for activation plus rollback, and inspect the transaction after transport failure.
+## MCPorter acceptance
+
+The optional local fixture tests/e2e/mcporter_scope.py accepts --cli pointing at the installed MCPorter JavaScript CLI. It creates a disposable configuration and deployment, verifies read-only status and denial, then exercises an explicitly authorized rollback of a staged candidate with no browser. The rollback returns state rolled_back, runtime_changed=false and runtime_verified=false with a zero exit status, and the live artifact is unchanged. MCPorter JSON output unwraps successful JSON content; denial may retain the MCP error envelope while a structured rollback error is unwrapped. Inspect both exit status and payload. No persistent client configuration or native registration is created by this test. The separate live transaction suite verifies actual browser activation and recovery over stdio.
