@@ -2,12 +2,10 @@
 
 ## Reporting a vulnerability
 
-After public release, use GitHub's **Report a vulnerability** button
-(Security → Advisories), once private vulnerability reporting is enabled.
-Before public release, contact the maintainer through an existing private
-channel. Do not open a public issue. Leave credentials, browser data and real extension
-artifacts out of reports, logs and test cases. You should get a response
-within 14 days.
+Use GitHub's **Report a vulnerability** button (Security > Advisories).
+Private vulnerability reporting is enabled. Do not open a public issue.
+Leave credentials, browser data and real extension artifacts out of reports,
+logs and test cases. The maintainer aims to respond within 14 days.
 
 Only the latest developer preview is supported. Scoped reviews exist; no
 comprehensive independent security audit or certification is claimed.
