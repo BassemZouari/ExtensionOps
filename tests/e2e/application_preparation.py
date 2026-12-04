@@ -94,7 +94,9 @@ def migration_cli(name,tid,**kwargs):
     if args.migration_mcp:return mcp_call(name,tid,**kwargs)
     argv=[sys.executable,"-B",str(REPO/"extensionops.py"),"migration",name,"fixture","--id",eid,"--transaction-id",tid]
     for key,value in kwargs.items():argv.extend(["--"+key,str(value)])
-    p=subprocess.run(argv,capture_output=True,text=True,encoding="utf8",timeout=25,creationflags=subprocess.CREATE_NO_WINDOW)
+    # Keep JSON stdout separate, but inherit stderr so bounded refusal diagnostics
+    # reach the enclosing test log even when the CLI reports a failure.
+    p=subprocess.run(argv,stdout=subprocess.PIPE,text=True,encoding="utf8",timeout=25,creationflags=subprocess.CREATE_NO_WINDOW)
     result=json.loads(p.stdout)
     if p.returncode or not result.get("ok"):raise RuntimeError(result)
     return result["result"]
