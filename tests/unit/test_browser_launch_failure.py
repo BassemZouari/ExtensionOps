@@ -59,3 +59,22 @@ class BrowserLaunchFailureTests(unittest.TestCase):
                 self.assertEqual(events[-1]["outcome"],"uncertain")
                 self.assertNotIn("restart-observation",[e["phase"] for e in events])
                 self.assertNotIn("terminal-success",[e["phase"] for e in events])
+
+    def test_root_exit_refusal_identifies_reason_without_releasing_lease(self):
+        for mode,reason,code,signal,observed,close_outcome in (
+                ("close-nonzero","nonzero_exit",7,None,True,"acknowledged"),
+                ("close-exit-before-ack","nonzero_exit",7,None,True,"rejected_after_abort"),
+                ("close-signal","exit_without_code",None,"SIGTERM",True,"acknowledged"),
+                ("close-deadline","exit_deadline",None,None,False,"acknowledged")):
+            with self.subTest(mode=mode):
+                r,rows,log,locked,events=self.run_case(mode)
+                self.assertNotEqual(r.returncode,0,r.stderr)
+                self.assertTrue(locked,r.stderr)
+                self.assertEqual(log.count("1:Browser.close"),1)
+                self.assertNotIn("spawn-2",log)
+                self.assertNotIn("shutdown-verified",log)
+                self.assertFalse(any(row.get("shutdown_verified") for row in rows))
+                diagnostic=[json.loads(line) for line in r.stderr.splitlines() if line.startswith('{')]
+                self.assertEqual(diagnostic,[{"event":"shutdown_root_unconfirmed","reason":reason,
+                    "closeOutcome":close_outcome,"exitObserved":observed,"exitCode":code,"signal":signal}])
+                self.assertIn("Browser shutdown unconfirmed; profile lease retained",r.stderr)

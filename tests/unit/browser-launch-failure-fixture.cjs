@@ -41,8 +41,13 @@ cp.spawn=(exe,args)=>{
   else if(method==='Browser.close'){}
   else throw Error('Unexpected fake CDP method: '+method);
   queueMicrotask(()=>{
+   if(method==='Browser.close'&&mode==='close-exit-before-ack'){p.emit('exit',7);return}
    p.stdio[4].emit('data',Buffer.from(JSON.stringify({id,result})+'\0'));
-   if(method==='Browser.close')p.emit('exit',0);
+   if(method==='Browser.close'){
+    if(mode==='close-nonzero')p.emit('exit',7);
+    else if(mode==='close-signal')p.emit('exit',null,'SIGTERM');
+    else if(mode!=='close-deadline')p.emit('exit',0);
+   }
   });
   return true;
  };

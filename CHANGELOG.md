@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Distinguish conservative root-exit and migration-recovery refusals using sanitized diagnostic evidence; no change to safety predicates or retry policy.
+
 ## 0.2.2-preview.1
 
 - Separate atomic enrollment from phase-synchronized synthetic storage acceptance; retain real post-restart worker and marker evidence, and exercise delayed fixture initialization. Runtime behavior is unchanged.

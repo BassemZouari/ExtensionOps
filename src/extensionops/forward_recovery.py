@@ -3,6 +3,9 @@
 Never restores the legacy artifact. Only a cooperating, current failed worker
 can authorize the native forward handoff. No automatic retries or fallback loop.
 """
+import json
+import sys
+
 import application as app
 import application_policy as policy
 import bridge as b
@@ -17,6 +20,29 @@ def path(dest,tid):
     b.require(isinstance(tid,str) and tx.TXID.fullmatch(tid),"Invalid migration ID")
     return dest/"history"/(tid+"-forward.json")
 
+def _report_refusal(j,r,current,result):
+    """Best-effort diagnostic only; keep stdout, decisions and reads unchanged."""
+    try:
+        stream=sys.stderr
+        if stream is None:return
+        checks={"activation_acknowledged":bool(mr.runtime_matches(j,r["activation"],current)),
+                "worker_boot_matches":"boot" in current and current["boot"]==r["worker"]["boot"],
+                "rejected_health_current":result["state"]=="failed",
+                "activate_hook_available":current.get("migration_activate") is True}
+        diagnostic={"event":"forward_recovery_refused","checks":checks,
+                    "outer_connected":current.get("connected") is True,
+                    "outer_build_matches":current.get("build")==j["new"]["build"],
+                    "outer_ack_matches":current.get("ack")==r["activation"]["nonce"],
+                    "receipt_exact":result.get("receipt") is not None,
+                    "receipt_worker_current":result.get("current_worker") is True,
+                    "health_boot_matches_worker":r["health"]["boot"]==r["worker"]["boot"],
+                    "health_expired":result.get("expired") is True}
+        stream.write(json.dumps(diagnostic,sort_keys=True)+"\n")
+        stream.flush()
+    except Exception:
+        # Logging failure cannot change the guard or its original exception.
+        pass
+
 def failure(dest,j,r):
     eid=j["new"]["id"]
     b.require(r is not None and r["phase"]=="health_intent","Rejected health required")
@@ -26,9 +52,10 @@ def failure(dest,j,r):
     b.require(app.read_request(channel)==r["health"],"Health mailbox changed")
     current=b.status_at(channel,eid)
     result=app.observation(channel,eid,r["health"])
-    b.require(mr.runtime_matches(j,r["activation"],current) and current["boot"]==r["worker"]["boot"]
-              and result["state"]=="failed" and current.get("migration_activate") is True,
-              "Current cooperating worker with exact rejected health required")
+    accepted=(mr.runtime_matches(j,r["activation"],current) and current["boot"]==r["worker"]["boot"]
+              and result["state"]=="failed" and current.get("migration_activate") is True)
+    if not accepted:_report_refusal(j,r,current,result)
+    b.require(accepted,"Current cooperating worker with exact rejected health required")
     return result["receipt"]
 
 def ready(dest,tid):
