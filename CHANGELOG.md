@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Begin the stable-release engineering program with explicit scope and qualification gates.
+
 ## 0.2.2-preview.1
 
 - Separate atomic enrollment from phase-synchronized synthetic storage acceptance; retain real post-restart worker and marker evidence, and exercise delayed fixture initialization. Runtime behavior is unchanged.

@@ -66,3 +66,12 @@ can see.
 
 By contributing you agree that your contribution is licensed under the MIT
 License.
+
+## Stable release work
+
+Start new redistributable changes from public `main`; use focused pull requests
+and attach exact-commit local and hosted evidence. The [stable release program](docs/stable-release-program.md)
+sets scope, fault-injection expectations and gates. A rerun does not erase a
+failed attempt. Use synthetic fixtures only; preserve private evidence locally,
+not in public issues or CI artifacts. Report sensitive defects via private
+vulnerability reporting. Do not treat a green PR as release qualification.
