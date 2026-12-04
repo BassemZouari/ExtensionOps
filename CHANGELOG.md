@@ -2,6 +2,8 @@
 
 ## 0.2.2-preview.1
 
+- Separate atomic enrollment from phase-synchronized synthetic storage acceptance; retain real post-restart worker and marker evidence, and exercise delayed fixture initialization. Runtime behavior is unchanged.
+
 Prepared as a developer preview on 2026-12-04. The published release date is recorded on the release page.
 
 - Prepare the first developer preview from the verified v0.2.1 baseline. Clarify setup, scope, limitations and release verification. No intended runtime changes.

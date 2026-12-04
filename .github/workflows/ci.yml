@@ -46,7 +46,7 @@ jobs:
       - name: Explicit restart-verified enrollment integration
         run: python tests/e2e/restart_verified_enrollment.py
       - name: Installed restart-verified enrollment integration
-        run: python tests/e2e/restart_verified_enrollment.py --installed
+        run: python tests/e2e/restart_verified_enrollment.py --installed --fixture-start-delay-ms 3000
       - name: Transactional deployment integration
         run: python tests/e2e/transactional_deployment.py
       - name: Nested classic worker transactional deployment
