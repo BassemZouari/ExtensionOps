@@ -1,0 +1,73 @@
+name: Bounded hosted Windows repeatability qualification
+on:
+  push:
+    branches: [qualification/hosted-repeatability-6244531]
+permissions:
+  contents: read
+jobs:
+  core-cycle:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      max-parallel: 1
+      matrix:
+        cycle: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: 624453168eecee0d25c4f045de0bb356114a2a6f
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Record exact source and environment
+        shell: powershell
+        env:
+          QUALIFICATION_CYCLE: ${{ matrix.cycle }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $sha -ne '624453168eecee0d25c4f045de0bb356114a2a6f') { throw 'Exact source required' }
+          $dirty = @(git status --porcelain)
+          if ($LASTEXITCODE -ne 0 -or $dirty.Count -ne 0) { throw 'Clean source required' }
+          $os = Get-CimInstance Win32_OperatingSystem
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft\Edge\Application\msedge.exe'
+          $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $py = python --version
+          if ($LASTEXITCODE -ne 0) { throw 'Python unavailable' }
+          $node = node --version
+          if ($LASTEXITCODE -ne 0) { throw 'Node unavailable' }
+          [pscustomobject]@{source=$sha;cycle=[int]$env:QUALIFICATION_CYCLE;run=$env:GITHUB_RUN_ID;attempt=$env:GITHUB_RUN_ATTEMPT;os=$os.Caption;build=$os.BuildNumber;architecture=$os.OSArchitecture;edge=(Get-Item -LiteralPath $edge).VersionInfo.ProductVersion;compiler=(Get-Item -LiteralPath $compiler).VersionInfo.FileVersion;python=$py;node=$node;session=[Diagnostics.Process]::GetCurrentProcess().SessionId} | ConvertTo-Json -Compress
+      - name: Prepare canonical disposable test directory
+        shell: powershell
+        run: |
+          $testTemp = Join-Path $env:RUNNER_TEMP 'extensionops-tests'
+          New-Item -ItemType Directory -Path $testTemp -Force | Out-Null
+          $canonical = python -c "import pathlib,sys; print(pathlib.Path(sys.argv[1]).resolve(strict=True))" $testTemp
+          if ($LASTEXITCODE -ne 0) { throw 'Temporary directory canonicalization failed' }
+          "TEMP=$canonical" >> $env:GITHUB_ENV
+          "TMP=$canonical" >> $env:GITHUB_ENV
+      - name: Build native host
+        shell: powershell
+        run: .\scripts\build-host.ps1
+      - name: Installed restart-verified enrollment integration
+        run: python tests/e2e/restart_verified_enrollment.py --installed --fixture-start-delay-ms 3000
+      - name: Shared runtime state upgrade and rollback
+        run: python tests/e2e/transactional_deployment.py --installed --shared-state
+      - name: Side-by-side installation integration
+        run: python tests/e2e/installation.py
+      - name: Installed release integrity, repair and execution reconciliation
+        run: python tests/e2e/release_integrity.py
+      - name: Verify native acceptance evidence
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $enroll = Get-Content build/restart-verified-enrollment-installed.json -Raw | ConvertFrom-Json
+          $shared = Get-Content build/shared-state-acceptance.json -Raw | ConvertFrom-Json
+          if (-not $enroll.passed -or -not $enroll.cleanup -or $enroll.commit -ne '624453168eecee0d25c4f045de0bb356114a2a6f' -or $enroll.checks.Count -ne 42 -or @($enroll.checks | Where-Object { -not $_.passed }).Count -ne 0) { throw 'Enrollment acceptance evidence failed' }
+          if (-not $shared.passed -or -not $shared.registration_removed -or -not $shared.state_removed -or -not $shared.installed -or -not $shared.shared_state -or $shared.checks.Count -le 0 -or @($shared.checks | Where-Object { -not $_.passed }).Count -ne 0) { throw 'Shared-state acceptance evidence failed' }
+          [pscustomobject]@{enrollment_checks=$enroll.checks.Count;enrollment_cleanup=$enroll.cleanup;enrollment_foreground_samples=$enroll.foregroundSamples;enrollment_foreground_transitions=$enroll.foregroundTransitions;shared_checks=$shared.checks.Count;shared_registration_removed=$shared.registration_removed;shared_state_removed=$shared.state_removed;installed_archive_sha256=$enroll.archiveSha256} | ConvertTo-Json -Compress
