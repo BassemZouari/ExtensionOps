@@ -55,7 +55,7 @@ The example uses a build directory `C:\src\my-ext\dist`. It must contain an
 MV3 `manifest.json` with a background service worker and a literal
 (non-`__MSG_`) name. All paths must be absolute.
 
-After the preview is published, choose one of these source acquisition paths:
+Choose one of these source acquisition paths:
 
 - Clone the exact release tag (requires Git):
 
@@ -228,6 +228,6 @@ optional and separately documented:
 - [Design review](docs/design-review.md): why it is built this way, the
   alternatives considered, and the 2026-12 incident.
 - [Security](SECURITY.md), [Contributing](CONTRIBUTING.md),
-  [Roadmap](ROADMAP.md), [Changelog](CHANGELOG.md).
+  [Roadmap](ROADMAP.md), [Changelog](CHANGELOG.md), and the [stable release program](docs/stable-release-program.md).
 
 MIT licensed.
