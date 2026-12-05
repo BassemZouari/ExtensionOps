@@ -40,7 +40,7 @@ These are proposed minimum gates; passing a statistical sample is not a proof of
 
 ## Initial audit and work queue
 
-The public baseline already provides Python transaction journals, Windows path/lock checks, C# native messaging, injected worker protocol, Node owned-profile adapter, installer admission/execution receipts, scoped MCP and deterministic source packages. See the [qualified hosted workflow](https://github.com/bassemzouari/ExtensionOps-Public/actions/runs/47263098281/attempts/2) for exact-commit evidence. Passing tests are bounded observations, not general reliability claims. Main risks and next tasks:
+The public baseline already provides Python transaction journals, Windows path/lock checks, C# native messaging, injected worker protocol, Node owned-profile adapter, installer admission/execution receipts, scoped MCP and deterministic source packages. See the [qualified hosted workflow](https://github.com/bassemzouari/ExtensionOps/actions/runs/47263098281/attempts/2) for exact-commit evidence. Passing tests are bounded observations, not general reliability claims. Main risks and next tasks:
 
 | ID | Priority | Finding and acceptance |
 | --- | --- | --- |
