@@ -10,6 +10,35 @@ The deployment core is based on v0.2.1, tested on Windows 11 Pro build 26300
 and in GitHub Windows CI. This preview is not a stable release or a
 claim of broad external-user validation. See [limitations](#limitations).
 
+[Release preview](https://github.com/bassemzouari/ExtensionOps-Public/releases) | [Architecture](docs/architecture.md) | [Operational diagnosis](docs/operational-diagnosis.md) | [Windows CI](https://github.com/bassemzouari/ExtensionOps-Public/actions/workflows/ci.yml)
+
+## At a glance
+
+| Capability | Engineering approach |
+| --- | --- |
+| Stable extension identity | Preserve the enrolled extension ID across development builds. |
+| Staged activation | Prepare an inert candidate before changing the live directory. |
+| Runtime verification | Require a new worker to report the expected build and reload nonce. |
+| Recovery | Journal the transaction, restore the previous build on failure, and retain unresolved recovery state when verification is unavailable. |
+
+### Deployment lifecycle
+
+~~~mermaid
+flowchart TD
+    A["Stage candidate"] --> B["Check connected worker"]
+    B --> C{"Ready to activate?"}
+    C -->|No| D["Leave candidate staged"]
+    C -->|Yes| E["Swap build and request reload"]
+    E --> F{"Expected new worker verified?"}
+    F -->|Yes| G["Commit deployment"]
+    F -->|No| H["Restore previous build"]
+    H --> I{"Previous build verified running?"}
+    I -->|Yes| J["Rollback verified"]
+    I -->|No| K["Recovery pending"]
+~~~
+
+The diagram summarizes the deployment core, not every transaction or experimental lifecycle operation. See the architecture and limitations for the exact guarantees. ExtensionOps is a developer tool, not a bundler or browser-store deployment service.
+
 ## The problem
 
 You develop an extension and want to run each new build in your everyday
