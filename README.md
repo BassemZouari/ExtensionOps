@@ -10,7 +10,7 @@ The deployment core is based on v0.2.1, tested on Windows 11 Pro build 26300
 and in GitHub Windows CI. This preview is not a stable release or a
 claim of broad external-user validation. See [limitations](#limitations).
 
-[Release preview](https://github.com/bassemzouari/ExtensionOps-Public/releases) | [Architecture](docs/architecture.md) | [Operational diagnosis](docs/operational-diagnosis.md) | [Windows CI](https://github.com/bassemzouari/ExtensionOps-Public/actions/workflows/ci.yml)
+[Release preview](https://github.com/bassemzouari/ExtensionOps/releases) | [Architecture](docs/architecture.md) | [Operational diagnosis](docs/operational-diagnosis.md) | [Windows CI](https://github.com/bassemzouari/ExtensionOps/actions/workflows/ci.yml)
 
 ## At a glance
 
@@ -89,7 +89,7 @@ Choose one of these source acquisition paths:
 - Clone the exact release tag (requires Git):
 
   ```powershell
-  git clone --branch v0.2.2-preview.1 https://github.com/bassemzouari/ExtensionOps-Public.git ExtensionOps
+  git clone --branch v0.2.2-preview.1 https://github.com/bassemzouari/ExtensionOps.git ExtensionOps
   if ($LASTEXITCODE -ne 0) { throw "Clone failed" }
   cd ExtensionOps
   ```
