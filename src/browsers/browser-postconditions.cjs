@@ -115,4 +115,13 @@ async function withManagementTarget(send,operation){
  if(primary)throw primary;
  return result;
 }
-module.exports={workerTargets,restartObserved,shutdownVerified,profileAbsent,profileProcesses,withManagementTarget};
+// Edge relaunches itself to drop an inherited Windows compatibility layer
+// (__COMPAT_LAYER); the spawned process then exits and its CDP pipe and root
+// identity are lost. Launch without the layer, exactly as the relaunch would.
+// Environment names are case-insensitive on Windows.
+function browserEnvironment(env=process.env){
+ const out={};
+ for(const [name,value] of Object.entries(env))if(name.toUpperCase()!=='__COMPAT_LAYER')out[name]=value;
+ return out;
+}
+module.exports={workerTargets,restartObserved,shutdownVerified,profileAbsent,profileProcesses,withManagementTarget,browserEnvironment};

@@ -21,8 +21,12 @@ parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--installed",action="store_true",help="Run the real transaction suite through a disposable exact-commit installation")
 parser.add_argument("--shared-state",action="store_true",help="Qualify shared state across installed release switches")
 parser.add_argument("--nested-worker",action="store_true",help="Exercise relative imports from a nested classic worker")
+parser.add_argument("--other-archive",type=Path,help="With --shared-state: switch to this released source archive (for example the previous public release) instead of a second build of this commit")
+parser.add_argument("--other-sha256",help="Independently obtained SHA-256 of --other-archive")
 args=parser.parse_args()
 if args.shared_state and not args.installed:parser.error("--shared-state requires --installed")
+if (args.other_archive is None)!=(args.other_sha256 is None) or (args.other_archive and not args.shared_state):
+    parser.error("--other-archive and --other-sha256 are used together, with --shared-state")
 BASE=Path(tempfile.mkdtemp(prefix="eo-t-"))
 STATE=BASE
 PREFIX=[sys.executable,str(REPO/"extensionops.py")]
@@ -38,7 +42,14 @@ if args.installed:
     def setup_call(*args):
         return subprocess.run(setup+list(args),capture_output=True,text=True,encoding="utf8",timeout=90,check=True,creationflags=subprocess.CREATE_NO_WINDOW)
     setup_call("install","--archive",str(archive),"--sha256",hashlib.sha256(archive.read_bytes()).hexdigest(),*(["--shared-state"] if args.shared_state else []))
-    if args.shared_state:
+    if args.shared_state and args.other_archive:
+        # The installer verifies the digest, manifest and every entry; the
+        # version is read only to select the release after installation.
+        other=args.other_archive.resolve(strict=True)
+        result=json.loads(setup_call("install","--archive",str(other),"--sha256",args.other_sha256.lower()).stdout)["result"]
+        next_version=result["version"]
+        if next_version==version:raise RuntimeError("Other archive has the tested version")
+    elif args.shared_state:
         next_version="0.2.0-i.2"
         other=BASE/"next.zip";other.write_bytes(pkg.build(commit,next_version))
         setup_call("install","--archive",str(other),"--sha256",hashlib.sha256(other.read_bytes()).hexdigest())
@@ -57,6 +68,9 @@ import transaction as tx
 PROFILE = "transaction-" + uuid.uuid4().hex[:10]
 NODE = shutil.which("node.exe") or shutil.which("node")
 ev = {"checks": [], "passed": False,"installed":args.installed,"shared_state":args.shared_state}
+if args.shared_state:ev["other_version"]=next_version
+if args.other_archive:ev["other_sha256"]=args.other_sha256.lower()
+ev["compat_layer_present"]=any(k.upper()=="__COMPAT_LAYER" for k in os.environ)
 source = STATE / "source"
 source.mkdir()
 worker_path="src/engine/worker.js" if args.nested_worker else "worker.js"
@@ -286,6 +300,12 @@ try:
             ev["upgrade_inventory_"+str(generation)]=exact
             check("installed_extension_preserved_"+str(generation),Path(exact[0]["path"]).resolve()==Path(second["path"]).resolve())
             check("native_worker_reconnected_"+str(generation),wait(lambda:connected(second["build"])))
+            diagnosis=subprocess.run(installer_prefix+["doctor","--all"],capture_output=True,text=True,encoding="utf8",timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
+            doctor=json.loads(diagnosis.stdout)
+            ev["doctor_"+str(generation)]=doctor
+            observed=[d for d in doctor.get("result",{}).get("runtime",{}).get("deployments",[]) if d.get("label")=="fixture"]
+            check("doctor_artifact_verified_"+str(generation),diagnosis.returncode==0 and doctor.get("ok") is True
+                  and doctor["result"]["active"]["version"]==selected and len(observed)==1 and observed[0]["artifact"]=="verified")
             if generation==1:
                 close();wait(lambda:not b.status(eid).get("connected"),15)
 

@@ -83,6 +83,7 @@ retry an uncertain reload blindly. No new MCP mutation grant is exposed.
 | `No active release in ROOT` | The installation has no selected version | `install-release.py ... activate VERSION --expect-generation N` |
 | Installer `status` exits 1 and `unverified` names the active release | A payload differs from its receipt, usually stray `__pycache__` | Inspect the listed paths, then `repair VERSION`. For modified or missing files add `--archive` and the receipted `--sha256`. |
 | `Interrupted or active execution; reconcile before mutation` | A launcher ended without completing | `reconcile`. It names any surviving launcher, payload process, profile lease or unreadable process, and changes nothing until they're gone. Run it at the same elevation as the runs. |
+| `Profile busy or stale lock: inspect before recovery`, or `reconcile` names `profile_lease:LABEL.lock` | An isolated session couldn't verify that Edge shut down, so it kept the profile lease | In the state directory's `edge-extension-profiles`, check that the `pid` in `LABEL.lock\owner.json` is not running and that no `msedge.exe` command line names that profile. Only then move (don't delete) `LABEL.lock` out of the state directory, keep it as evidence, and rerun `reconcile`. |
 | `Installation in use` after about 10 s | Another installer action holds the lock | Retry. Don't delete `installation.lock`. |
 | `doctor` reports `staging_directory` retained while `deploy status` is idle | A `stage` was killed mid-copy | The directory is inert; delete it. |
 
