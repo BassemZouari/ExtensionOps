@@ -225,3 +225,20 @@ try{m.prepare(process.argv[2],'fixture');process.exitCode=5}catch(e){console.log
             {"value":True,"calls":[0,0]},
             {"value":False,"calls":[0,0]},
             {"value":False,"calls":[0]}])
+
+    def test_browser_launch_environment_drops_compatibility_layer(self):
+        # Edge relaunches itself without an inherited Windows compatibility
+        # layer; the spawned root then exits and its CDP pipe is lost.
+        post=fixture.REPO/"src/browsers/browser-postconditions.cjs"
+        r=self.node("""const p=require(process.argv[3]);
+const env={__COMPAT_LAYER:'DetectorsAppHealth',__compat_layer:'RunAsInvoker',PATH:'x',TEMP:'t',ExtraVar:'kept'};
+const out=p.browserEnvironment(env);
+console.log(JSON.stringify([out,Object.keys(env).length]));""",self.profiles,post)
+        self.assertEqual(r.returncode,0,r.stderr)
+        self.assertEqual(json.loads(r.stdout),[{"PATH":"x","TEMP":"t","ExtraVar":"kept"},5])
+
+    def test_isolated_adapter_launches_edge_with_sanitized_environment(self):
+        source=(fixture.REPO/"src/browsers/edge-isolated.cjs").read_text(encoding="utf8")
+        launch=[line for line in source.splitlines() if "spawn(exe," in line]
+        self.assertEqual(len(launch),1)
+        self.assertIn("env:post.browserEnvironment()",launch[0])

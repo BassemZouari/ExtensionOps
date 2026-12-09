@@ -42,7 +42,7 @@ function reviewedSource(arg){
 // A restart replaces this object only after verified complete shutdown.
 function openBrowser(dir){
  const exe=path.join(process.env['ProgramFiles(x86)'],'Microsoft','Edge','Application','msedge.exe');
- const p=spawn(exe,['--headless=new','--remote-debugging-pipe','--enable-unsafe-extension-debugging','--no-first-run','--no-default-browser-check','--user-data-dir='+dir,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true});
+ const p=spawn(exe,['--headless=new','--remote-debugging-pipe','--enable-unsafe-extension-debugging','--no-first-run','--no-default-browser-check','--user-data-dir='+dir,'about:blank'],{stdio:['ignore','ignore','ignore','pipe','pipe'],windowsHide:true,env:post.browserEnvironment()});
  let buffer=Buffer.alloc(0),id=0,closed=false,processExited=false,exitCode=null,closeAttempted=false,verified=false,spawned=false,noChild=false,spawnError;
  let exitSignal=null;
  const pending=new Map();
