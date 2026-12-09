@@ -69,6 +69,8 @@ PROFILE = "transaction-" + uuid.uuid4().hex[:10]
 NODE = shutil.which("node.exe") or shutil.which("node")
 ev = {"checks": [], "passed": False,"installed":args.installed,"shared_state":args.shared_state}
 if args.shared_state:ev["other_version"]=next_version
+if args.other_archive:ev["other_sha256"]=args.other_sha256.lower()
+ev["compat_layer_present"]=any(k.upper()=="__COMPAT_LAYER" for k in os.environ)
 source = STATE / "source"
 source.mkdir()
 worker_path="src/engine/worker.js" if args.nested_worker else "worker.js"
@@ -298,6 +300,12 @@ try:
             ev["upgrade_inventory_"+str(generation)]=exact
             check("installed_extension_preserved_"+str(generation),Path(exact[0]["path"]).resolve()==Path(second["path"]).resolve())
             check("native_worker_reconnected_"+str(generation),wait(lambda:connected(second["build"])))
+            diagnosis=subprocess.run(installer_prefix+["doctor","--all"],capture_output=True,text=True,encoding="utf8",timeout=90,creationflags=subprocess.CREATE_NO_WINDOW)
+            doctor=json.loads(diagnosis.stdout)
+            ev["doctor_"+str(generation)]=doctor
+            observed=[d for d in doctor.get("result",{}).get("runtime",{}).get("deployments",[]) if d.get("label")=="fixture"]
+            check("doctor_artifact_verified_"+str(generation),diagnosis.returncode==0 and doctor.get("ok") is True
+                  and doctor["result"]["active"]["version"]==selected and len(observed)==1 and observed[0]["artifact"]=="verified")
             if generation==1:
                 close();wait(lambda:not b.status(eid).get("connected"),15)
 

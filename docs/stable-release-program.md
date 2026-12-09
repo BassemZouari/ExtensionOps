@@ -15,7 +15,7 @@ Regular 0.x releases (from v0.3.0) are not previews, but they are not the 1.0 co
 - release notes that list open gates and known refusals;
 - after publication, downloaded assets whose digest matches the rebuilt archive and whose manifest commit equals the tag target and the CI-tested commit.
 
-Hold the release if any gate fails. Pre-1.0 compatibility follows the [README versioning policy](../README.md#versioning-and-support). The evidence gates below remain open until met; a 0.x release does not claim them.
+Hold the release if any gate before publication fails. If the post-publication check fails, mark the release as a pre-release, state the failure in its notes and publish a corrected patch release; never replace assets under an existing tag. Pre-1.0 compatibility follows the [README versioning policy](../README.md#versioning-and-support). The evidence gates below remain open until met; a 0.x release does not claim them.
 
 ## Scope and compatibility contract
 

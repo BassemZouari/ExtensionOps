@@ -268,8 +268,8 @@ ExtensionOps follows semantic versioning. Before 1.0:
 
 - **Patch releases** (0.3.x) fix defects without removing, renaming or
   changing the meaning of documented command names, arguments, JSON result
-  fields, MCP tool schemas or on-disk formats. New optional fields may be
-  added.
+  fields, MCP tool schemas or on-disk formats. New optional arguments and
+  result fields may be added.
 - **Minor releases** (0.4.0) may change documented interfaces. The
   [changelog](CHANGELOG.md) names every such change and the required action.
 - **State compatibility.** A release recovers state written by the
