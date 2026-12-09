@@ -10,8 +10,8 @@ Use the installer from a reviewed ExtensionOps checkout. A source archive must h
 Choose a fresh absolute local directory for the installation root, separate from any existing automation runtime. Example PowerShell commands (replace the digest and archive path with independently verified values):
 
 ```powershell
-python -B scripts\install-release.py --root C:\DevTools\ExtensionOps install --archive C:\Downloads\ExtensionOps-0.2.2-preview.1-source.zip --sha256 VERIFIED_SHA256 --shared-state
-python -B scripts\install-release.py --root C:\DevTools\ExtensionOps activate 0.2.2-preview.1 --expect-generation 0
+python -B scripts\install-release.py --root C:\DevTools\ExtensionOps install --archive C:\Downloads\ExtensionOps-0.3.0-source.zip --sha256 VERIFIED_SHA256 --shared-state
+python -B scripts\install-release.py --root C:\DevTools\ExtensionOps activate 0.3.0 --expect-generation 0
 python -B C:\DevTools\ExtensionOps\extensionops.py status
 python -B C:\DevTools\ExtensionOps\extensionops.py bridge --help
 ```

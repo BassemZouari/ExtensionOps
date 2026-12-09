@@ -7,7 +7,7 @@ Private vulnerability reporting is enabled. Do not open a public issue.
 Leave credentials, browser data and real extension artifacts out of reports,
 logs and test cases. The maintainer aims to respond within 14 days.
 
-Only the latest developer preview is supported. Scoped reviews exist; no
+Only the latest release receives security fixes. Scoped reviews exist; no
 comprehensive independent security audit or certification is claimed.
 
 ## Threat model

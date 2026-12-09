@@ -6,7 +6,7 @@ From a clean reviewed commit, run:
 
 ```powershell
 $commit = git rev-parse HEAD
-python scripts/package-release.py --commit $commit --version 0.2.2-preview.1
+python scripts/package-release.py --commit $commit --version 0.3.0
 ```
 
 The ZIP contains only allowlisted regular tracked files from that exact Git tree, plus a release manifest with the commit and per-file SHA-256 digests. It excludes the working tree, binaries, runtime state, logs, browser profiles and credentials. Archive entry ordering, permissions and timestamps are fixed. The custom source ZIP and its `.zip.sha256` sidecar are the release assets. GitHub-generated tag archives are different bytes and are not covered by this checksum. Obtain the expected SHA-256 through the trusted release page and compare it with `Get-FileHash -Algorithm SHA256` before extracting. A checksum alone does not authenticate the publisher.

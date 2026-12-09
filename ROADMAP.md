@@ -1,8 +1,10 @@
 # Roadmap
 
-ExtensionOps is a public developer preview for Windows and Microsoft Edge. The
-[stable release program](docs/stable-release-program.md) defines the proposed
-scope, compatibility contract, evidence gates and prioritized risk inventory.
+ExtensionOps v0.3.0 is a regular 0.x release for Windows and Microsoft Edge.
+The [stable release program](docs/stable-release-program.md) defines the
+scope, compatibility contract, evidence gates and prioritized risk inventory
+for 1.0. Pre-1.0 versioning is described in the
+[README](README.md#versioning-and-support).
 
 ## Completed foundation
 
@@ -13,6 +15,10 @@ scope, compatibility contract, evidence gates and prioritized risk inventory.
 - Side-by-side verified installation, repair and stable root command.
 - v0.2.2-preview.1: first public source preview, exact-commit reproducible package,
   installed acceptance and hosted Windows CI. No stable release claim.
+- v0.3.0: first non-preview release. Sanitized refusal diagnostics, actual
+  process-exit coverage at durable deployment, mailbox, registry, installer
+  and repair boundaries, documented pre-1.0 versioning and a qualified
+  installed upgrade from v0.2.2-preview.1.
 
 ## Toward 1.0 (gated, not date-driven)
 

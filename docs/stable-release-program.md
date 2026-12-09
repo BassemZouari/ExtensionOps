@@ -2,6 +2,10 @@
 
 Status: proposed engineering contract, not a current stability claim. Baseline: public v0.2.2-preview.1 (`d908795f42465230af29a60862923a84d835ca36`). The roadmap is gate-driven; no calendar date or version number establishes stability.
 
+## Releases before 1.0
+
+Regular 0.x releases (from v0.3.0) are not previews, but they are not the 1.0 commitment either. Each one requires: green CI on the exact release commit; a byte-identical rebuild of the source archive; unit and disposable browser acceptance from the extracted archive; a qualified installed upgrade from, and rollback to, the previous public release; a full-history secret scan; independent review of the release changes; and release notes that list open gates and known refusals. Pre-1.0 compatibility follows the [README versioning policy](../README.md#versioning-and-support). The evidence gates below remain open until met; a 0.x release does not claim them.
+
 ## Scope and compatibility contract
 
 | Tier | Scope | Target for 1.0 |

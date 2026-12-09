@@ -5,12 +5,14 @@ already use, from a script or an AI agent, and know whether the new build is
 actually running. If activation fails, restore the previous build and verify
 its runtime when possible; otherwise retain explicit recovery evidence.
 
-**Status: v0.2.2-preview.1, developer preview for Windows and Microsoft Edge.**
-The deployment core is based on v0.2.1, tested on Windows 11 Pro build 26300
-and in GitHub Windows CI. This preview is not a stable release or a
-claim of broad external-user validation. See [limitations](#limitations).
+**Status: v0.3.0 for Windows and Microsoft Edge.** A regular 0.x release of
+the documented core (`stage`, `deploy`, `bridge`, `doctor`) and its optional
+components, tested on Windows 11 Pro build 26300 and in hosted GitHub Windows
+CI. It is not yet the 1.0 stability commitment: independent external-user
+onboarding and a Windows 11 compatibility matrix are still open. See
+[limitations](#limitations) and [versioning and support](#versioning-and-support).
 
-[Release preview](https://github.com/bassemzouari/ExtensionOps/releases) | [Architecture](docs/architecture.md) | [Operational diagnosis](docs/operational-diagnosis.md) | [Windows CI](https://github.com/bassemzouari/ExtensionOps/actions/workflows/ci.yml)
+[Releases](https://github.com/bassemzouari/ExtensionOps/releases) | [Architecture](docs/architecture.md) | [Operational diagnosis](docs/operational-diagnosis.md) | [Windows CI](https://github.com/bassemzouari/ExtensionOps/actions/workflows/ci.yml)
 
 ## At a glance
 
@@ -89,16 +91,16 @@ Choose one of these source acquisition paths:
 - Clone the exact release tag (requires Git):
 
   ```powershell
-  git clone --branch v0.2.2-preview.1 https://github.com/bassemzouari/ExtensionOps.git ExtensionOps
+  git clone --branch v0.3.0 https://github.com/bassemzouari/ExtensionOps.git ExtensionOps
   if ($LASTEXITCODE -ne 0) { throw "Clone failed" }
   cd ExtensionOps
   ```
 
-- Download the custom `ExtensionOps-0.2.2-preview.1-source.zip` release asset
+- Download the custom `ExtensionOps-0.3.0-source.zip` release asset
   and compare its SHA-256 with the digest published on the trusted release
   page. Do not substitute GitHub's automatically generated source archives;
   they are not the checksummed release package. Extract to a fresh short
-  local directory and enter the `ExtensionOps-0.2.2-preview.1` directory
+  local directory and enter the `ExtensionOps-0.3.0` directory
   containing `extensionops.py`. See [release packaging](docs/release-packaging.md).
 
 Continue from the selected source directory. Use a short writable canonical
@@ -237,9 +239,17 @@ optional and separately documented:
   and misuse, not against hostile local programs ([SECURITY.md](SECURITY.md)).
 - **No general storage protection.** Rolling back restores code, not the
   extension's stored data. Back up important development data before testing.
-- **Preview evidence.** The automated harness uses isolated headless Edge;
+- **Evidence scope.** The automated harness uses isolated headless Edge;
   personal-profile onboarding, broad Windows compatibility and external-user
   acceptance are not established.
+- **Known conservative refusals.** Intermittently, the isolated test harness
+  has refused to confirm a graceful Edge shutdown, and the experimental
+  compatible-fallback recovery has refused after a failed health check. Both
+  fail closed: the lease or state is retained and no success is reported.
+  Root causes are still under investigation
+  ([#2](https://github.com/bassemzouari/ExtensionOps/issues/2),
+  [#3](https://github.com/bassemzouari/ExtensionOps/issues/3)); see
+  [operations](docs/operations.md) before removing retained state.
 - **Windows test path length.** Use a short writable canonical directory for
   `TEMP` and `TMP` when running the disposable browser tests. Edge can create
   deeply nested profile files, and Windows configurations without long-path
@@ -248,6 +258,27 @@ optional and separately documented:
   or history paths may also be affected; those limits are not fully assessed.
   Treat cleanup failure as failed acceptance;
   retain evidence and inspect ownership before removing retained state.
+
+## Versioning and support
+
+ExtensionOps follows semantic versioning. Before 1.0:
+
+- **Patch releases** (0.3.x) fix defects without changing documented command
+  names, arguments, JSON result fields, MCP tool schemas or on-disk formats.
+- **Minor releases** (0.4.0) may change documented interfaces. The
+  [changelog](CHANGELOG.md) names every such change and the required action.
+- **State compatibility.** A release recovers state written by the previous
+  release, or ships an explicit, tested migration. Nothing is silently
+  dropped. Rolling back to an older release is supported only where its
+  release notes say so.
+- **Experimental components** (application lifecycle, storage-format
+  migration, forward recovery and their MCP grants) may change or be removed
+  in any release, with a changelog notice.
+- **Support.** Fixes, including security fixes, target the latest release.
+  Report vulnerabilities privately ([SECURITY.md](SECURITY.md)).
+
+1.0 is reserved for the commitments and evidence gates in the
+[stable release program](docs/stable-release-program.md).
 
 ## Documentation
 

@@ -1,9 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
+First non-preview release. No command, MCP schema or state format changes since 0.2.2-preview.1; `repair` results and records only gain additive fields. Installed roots upgrade with `install` and `activate`, and can roll back to 0.2.2-preview.1.
+
+- Document pre-1.0 versioning, state compatibility and support policy, and the release gates for 0.x releases.
 - Begin the stable-release engineering program with explicit scope and qualification gates.
-- Distinguish conservative root-exit and migration-recovery refusals using sanitized diagnostic evidence; no change to safety predicates or retry policy.
+- Distinguish conservative root-exit and migration-recovery refusals using sanitized diagnostic evidence (exit reason, close outcome, bounded inventory timings, checked fallback predicates); no change to safety predicates or retry policy.
+- `repair`: rerunning after an interrupted repair that had already restored every file records a verification-only continuation linked by digest to the open intents; malformed or unreadable historical records are retained as evidence and never certified.
+- Test coverage: actual process exits at durable activation and rollback, native mailbox, registry registration and retirement, installer publication and repair, and initial stage boundaries; repeated recovery; migration CLI diagnostics retained in integration logs; bounded foreground-root evidence in migration qualification.
+- Documentation: engineering overview and architecture diagram, canonical repository links, known conservative refusals.
 
 ## 0.2.2-preview.1
 
