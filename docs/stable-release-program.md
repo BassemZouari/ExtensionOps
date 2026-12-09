@@ -4,7 +4,18 @@ Status: proposed engineering contract, not a current stability claim. Baseline: 
 
 ## Releases before 1.0
 
-Regular 0.x releases (from v0.3.0) are not previews, but they are not the 1.0 commitment either. Each one requires: green CI on the exact release commit; a byte-identical rebuild of the source archive; unit and disposable browser acceptance from the extracted archive; a qualified installed upgrade from, and rollback to, the previous public release; a full-history secret scan; independent review of the release changes; and release notes that list open gates and known refusals. Pre-1.0 compatibility follows the [README versioning policy](../README.md#versioning-and-support). The evidence gates below remain open until met; a 0.x release does not claim them.
+Regular 0.x releases (from v0.3.0) are not previews, but they are not the 1.0 commitment either. Each one requires:
+
+- green hosted Windows CI, including real headless Edge, on the exact release commit;
+- a byte-identical rebuild of the source archive;
+- unit and disposable browser acceptance from the extracted archive;
+- a qualified installed upgrade from, and rollback to, the previous public release, with a live deployment and with repair records present, checked by `status` and `doctor`;
+- a full-history secret scan;
+- a review of the release changes by a reviewer who did not author them, with its scope stated in the release notes (this is not the 1.0 independent security review);
+- release notes that list open gates and known refusals;
+- after publication, downloaded assets whose digest matches the rebuilt archive and whose manifest commit equals the tag target and the CI-tested commit.
+
+Hold the release if any gate fails. Pre-1.0 compatibility follows the [README versioning policy](../README.md#versioning-and-support). The evidence gates below remain open until met; a 0.x release does not claim them.
 
 ## Scope and compatibility contract
 

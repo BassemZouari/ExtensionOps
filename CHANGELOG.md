@@ -1,9 +1,11 @@
 # Changelog
 
-## 0.3.0
+## 0.3.0 - 2026-12-09
 
-First non-preview release. No command, MCP schema or state format changes since 0.2.2-preview.1; `repair` results and records only gain additive fields. Installed roots upgrade with `install` and `activate`, and can roll back to 0.2.2-preview.1.
+First non-preview release. No command or MCP schema changes since 0.2.2-preview.1. State formats are unchanged except for additive fields in `repair` results and records. Installed roots upgrade with `install` and `activate` ([upgrade steps](docs/installation.md#upgrading-and-rolling-back)) and can roll back to 0.2.2-preview.1, including after 0.3.0 has written repair records, which 0.2.2-preview.1 ignores.
 
+- **Fix:** isolated Edge sessions failed with `Isolated session did not start` and retained the profile lease when the caller's environment carried a Windows compatibility layer (`__COMPAT_LAYER`). Edge relaunched itself without the layer, so the spawned process exited. Edge is now launched without it. 0.2.2-preview.1 is affected; after a rollback, run isolated sessions from a shell without `__COMPAT_LAYER`.
+- Test option: the installed shared-state suite can switch a live deployment to an independently verified released archive (`--other-archive`, `--other-sha256`).
 - Document pre-1.0 versioning, state compatibility and support policy, and the release gates for 0.x releases.
 - Begin the stable-release engineering program with explicit scope and qualification gates.
 - Distinguish conservative root-exit and migration-recovery refusals using sanitized diagnostic evidence (exit reason, close outcome, bounded inventory timings, checked fallback predicates); no change to safety predicates or retry policy.

@@ -23,6 +23,20 @@ activation there is no active release, so use the checkout's installer as above.
 `deploy`, `bridge`, `mcp`, `isolated`, `application`, `migration`, `adoption`) go
 through `run`, and everything else goes to the installer.
 
+## Upgrading and rolling back
+
+Upgrade an existing root (for example from 0.2.2-preview.1 to 0.3.0) through the root command. First reconcile pending deployment, channel and lifecycle work (`doctor --all` should report none), and confirm `status` shows `active_executions: 0` and no `execution_reconciliation_required`. Then read the current generation and pass it to `activate`:
+
+```powershell
+$root = 'C:\DevTools\ExtensionOps'
+$status = python -B "$root\extensionops.py" status | ConvertFrom-Json
+if ($LASTEXITCODE -ne 0 -or -not $status.ok) { throw "Status failed" }
+python -B "$root\extensionops.py" install --archive C:\Downloads\ExtensionOps-0.3.0-source.zip --sha256 VERIFIED_SHA256
+python -B "$root\extensionops.py" activate 0.3.0 --expect-generation $status.result.active.generation
+```
+
+To roll back, activate the retained earlier version with the generation that the 0.3.0 activation returned, for example `python -B "$root\extensionops.py" activate 0.2.2-preview.1 --expect-generation N`. Both releases keep the same `runtime` state; rollback selects code, not data. A stale generation is refused without changing anything: read `status` again and retry.
+
 Install another version without overwriting an earlier version. Activate it using the current generation from status. Roll back by selecting a retained verified version using the new generation. The active pointer is replaced atomically. Concurrent invocations of the selected version are permitted. A short installation metadata lock serializes admission and cleanup; per-run byte-range leases protect active execution records. Activation, installation and uninstallation remain blocked while any execution record exists. Domain-level deployment, channel and profile locks still arbitrate conflicting targets.
 
 ## Stable runtime state (opt-in)

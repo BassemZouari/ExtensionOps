@@ -16,9 +16,10 @@ for 1.0. Pre-1.0 versioning is described in the
 - v0.2.2-preview.1: first public source preview, exact-commit reproducible package,
   installed acceptance and hosted Windows CI. No stable release claim.
 - v0.3.0: first non-preview release. Sanitized refusal diagnostics, actual
-  process-exit coverage at durable deployment, mailbox, registry, installer
-  and repair boundaries, documented pre-1.0 versioning and a qualified
-  installed upgrade from v0.2.2-preview.1.
+  process exits at durable activation and rollback, native mailbox, registry,
+  installer, repair and initial stage boundaries, isolated Edge launch
+  without an inherited compatibility layer, documented pre-1.0 versioning
+  and a qualified installed upgrade from, and rollback to, v0.2.2-preview.1.
 
 ## Toward 1.0 (gated, not date-driven)
 

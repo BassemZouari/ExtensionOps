@@ -7,9 +7,11 @@ its runtime when possible; otherwise retain explicit recovery evidence.
 
 **Status: v0.3.0 for Windows and Microsoft Edge.** A regular 0.x release of
 the documented core (`stage`, `deploy`, `bridge`, `doctor`) and its optional
-components, tested on Windows 11 Pro build 26300 and in hosted GitHub Windows
-CI. It is not yet the 1.0 stability commitment: independent external-user
-onboarding and a Windows 11 compatibility matrix are still open. See
+components (experimental components carry no compatibility commitment),
+tested on Windows 11 Pro build 26300 and in hosted GitHub Windows CI. It is
+not yet the 1.0 stability commitment: independent external-user onboarding,
+a Windows 11 compatibility matrix and an independent security review are
+still open. See
 [limitations](#limitations) and [versioning and support](#versioning-and-support).
 
 [Releases](https://github.com/bassemzouari/ExtensionOps/releases) | [Architecture](docs/architecture.md) | [Operational diagnosis](docs/operational-diagnosis.md) | [Windows CI](https://github.com/bassemzouari/ExtensionOps/actions/workflows/ci.yml)
@@ -249,7 +251,8 @@ optional and separately documented:
   Root causes are still under investigation
   ([#2](https://github.com/bassemzouari/ExtensionOps/issues/2),
   [#3](https://github.com/bassemzouari/ExtensionOps/issues/3)); see
-  [operations](docs/operations.md) before removing retained state.
+  [operations](docs/operations.md#when-something-refuses) before removing
+  retained state.
 - **Windows test path length.** Use a short writable canonical directory for
   `TEMP` and `TMP` when running the disposable browser tests. Edge can create
   deeply nested profile files, and Windows configurations without long-path
@@ -263,14 +266,18 @@ optional and separately documented:
 
 ExtensionOps follows semantic versioning. Before 1.0:
 
-- **Patch releases** (0.3.x) fix defects without changing documented command
-  names, arguments, JSON result fields, MCP tool schemas or on-disk formats.
+- **Patch releases** (0.3.x) fix defects without removing, renaming or
+  changing the meaning of documented command names, arguments, JSON result
+  fields, MCP tool schemas or on-disk formats. New optional fields may be
+  added.
 - **Minor releases** (0.4.0) may change documented interfaces. The
   [changelog](CHANGELOG.md) names every such change and the required action.
-- **State compatibility.** A release recovers state written by the previous
-  release, or ships an explicit, tested migration. Nothing is silently
-  dropped. Rolling back to an older release is supported only where its
-  release notes say so.
+- **State compatibility.** A release recovers state written by the
+  immediately previous release, or ships an explicit, tested migration. To
+  upgrade across several releases, install each in turn unless the release
+  notes say otherwise. State is never silently dropped: if an experimental
+  component is removed, its state is retained and reported. Rolling back is
+  supported only where the newer release's notes say so.
 - **Experimental components** (application lifecycle, storage-format
   migration, forward recovery and their MCP grants) may change or be removed
   in any release, with a changelog notice.
