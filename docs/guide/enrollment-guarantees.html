@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Isolated enrollment tests · ExtensionOps v0.3.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ExtensionOps<span>DOCUMENTATION</span></a><span class="version">v0.3.0 · release snapshot</span><a href="https://github.com/bassemzouari/ExtensionOps/releases/tag/v0.3.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a href="deployment.html">Deployment workflow</a></li><li><a href="installation.html">Side-by-side installation</a></li><li><a href="operational-diagnosis.html">Operational diagnosis</a></li><li><a href="operations.html">Operations and recovery</a></li><li><a href="security.html">Security and support</a></li><li><a aria-current="page" href="enrollment-guarantees.html">Isolated enrollment tests</a></li></ul><h2>Architecture and reference</h2><ul><li><a href="architecture.html">Architecture and guarantees</a></li><li><a href="managed-mcp.html">Managed deployment MCP</a></li><li><a href="release-packaging.html">Release packaging</a></li></ul><h2>Experimental and historical</h2><ul><li><a href="application-lifecycle.html">Experimental lifecycle hooks</a></li><li><a href="legacy-migration.html">Legacy migration</a></li><li><a href="design-review.html">Historical design review</a></li><li><a href="security-review.html">Scoped security review</a></li><li><a href="stable-release-program.html">Proposed stable release program</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><h1 id="isolated-test-harness-and-enrollment-guarantees">Isolated test harness and enrollment guarantees</h1>
+<p><code>extensionops.py isolated session PROFILE</code> starts a dedicated headless Edge with its own profile directory under the state root. It controls that browser over a CDP pipe (<code>--remote-debugging-pipe</code>), never a TCP port. It reads one JSON command per line on stdin and writes one JSON result per line. It never touches a personal profile and never opens a visible window.</p>
+<p>The integration tests use this harness to load staged extensions, observe real service-worker reloads, and restart the browser. You can use it the same way in your own tests.</p>
+<h2 id="commands">Commands</h2>
+<pre tabindex="0" role="region" aria-label="Code example"><code>{&quot;action&quot;:&quot;capabilities&quot;}
+{&quot;action&quot;:&quot;prepare-development&quot;}
+{&quot;action&quot;:&quot;load&quot;,&quot;arg&quot;:&quot;ABSOLUTE_STAGED_PATH&quot;,&quot;guarantee&quot;:&quot;current-session&quot;}
+{&quot;action&quot;:&quot;list&quot;}
+{&quot;action&quot;:&quot;inspect&quot;,&quot;arg&quot;:&quot;EXTENSION_ID&quot;}
+{&quot;action&quot;:&quot;reload&quot;,&quot;arg&quot;:&quot;EXTENSION_ID&quot;}
+{&quot;action&quot;:&quot;enable&quot;,&quot;arg&quot;:&quot;EXTENSION_ID&quot;}
+{&quot;action&quot;:&quot;disable&quot;,&quot;arg&quot;:&quot;EXTENSION_ID&quot;}
+{&quot;action&quot;:&quot;diagnose&quot;,&quot;arg&quot;:&quot;EXTENSION_ID&quot;}
+{&quot;action&quot;:&quot;enrollment-status&quot;,&quot;arg&quot;:&quot;EXTENSION_ID&quot;}
+{&quot;action&quot;:&quot;remove&quot;,&quot;arg&quot;:&quot;EXTENSION_ID&quot;,&quot;confirmation&quot;:&quot;--confirm-remove&quot;}
+{&quot;action&quot;:&quot;enroll-restart-verified&quot;,&quot;arg&quot;:&quot;ABSOLUTE_SOURCE&quot;,&quot;expectedDigest&quot;:&quot;HEX64&quot;,&quot;transactionId&quot;:&quot;HEX32&quot;}
+{&quot;action&quot;:&quot;close&quot;}</code></pre>
+<p><strong>Profile ownership.</strong> Profiles are named <code>[a-z0-9-]{1,40}</code> and owned through an exclusive lease file. A second manager on the same profile is refused with <code>Profile busy</code>. If shutdown can't be verified, the lease is kept rather than released on a guess. The browser is started with <code>--headless=new</code>, and the profile is created and later removed only by its owner.</p>
+<h2 id="what-load-guarantees">What <code>load</code> guarantees</h2>
+<p><code>load</code> uses CDP <code>Extensions.loadUnpacked</code>. The only guarantee it offers is <code>current-session</code>: the exact ID, version and source path were observed enabled in this browser process. It doesn't certify that the worker or your application works, that stored data persists, or that the extension survives a browser restart. Requests for any stronger guarantee are refused before the artifact is inspected.</p>
+<p>This limit is real, not just caution. On Edge 158, an extension loaded only through CDP was missing after a verified complete browser restart, with or without a manifest <code>key</code> or a startup listener. When the extension was also reloaded once through the browser's own management reload before shutdown, it was present and enabled after restart. Its worker then ran with its original storage intact. This is how the tested Edge versions behave, not a documented browser contract.</p>
+<h2 id="restart-verified-enrollment">Restart-verified enrollment</h2>
+<p><code>enroll-restart-verified</code> turns that observation into an explicit, checkable operation for a <strong>fresh</strong> owned profile:</p>
+<ol type="1">
+<li>Check that the source tree digest equals <code>expectedDigest</code>. The digest is the ExtensionOps tree hash: SHA-256 over the sorted POSIX relative paths, each followed by NUL and the file's SHA-256.</li>
+<li>Load it, then do one ordinary management reload.</li>
+<li>Close the browser gracefully and verify that every browser process of the profile is gone.</li>
+<li>Reopen the same profile without any extension-loading argument and observe the inventory read-only.</li>
+</ol>
+<p>The profile lease spans both browser processes. Every step writes an intent record before it acts and an observation record afterwards, under <code>edge-enrollment-journals/PROFILE/TRANSACTION_ID</code>. Records are written exclusively, flushed and read back. A negative or uncertain outcome is recorded as such and never followed by a silent reinstall. A transaction ID can't be reused.</p>
+<p>Success reports <code>verifiedGuarantee: "one-tested-restart"</code>. This is historical evidence of one restart, not a permanent enrollment certificate. <code>functionalHealth</code> and <code>dataPersistence</code> stay <code>not-verified</code>; test those in your own suite.</p>
+<h2 id="why-not-headed-automation-or-policy-installs">Why not headed automation or policy installs</h2>
+<ul>
+<li><strong>Clicking <em>Load unpacked</em> in a headed browser.</strong> Automating it from an isolated desktop session was attempted. A fresh headed Edge profile showed an automatic account sign-in prompt instead of the folder picker. Implicit sign-in follows the Windows account and <a href="https://learn.microsoft.com/en-us/deployedge/microsoft-edge-policies/implicitsigninenabled">can't be scoped to one profile</a>. Without a separate Windows identity, this route risks touching the user's browser account, so it isn't used.</li>
+<li><strong>Forced installation by policy</strong> (<code>ExtensionInstallForcelist</code>, <code>ExtensionSettings</code>) needs packed, hosted extensions and, on Windows outside a managed domain, a store listing. It also changes machine or user policy. That's out of scope for a development tool.</li>
+<li><strong>Playwright persistent contexts</strong> pass extension flags on every launch. Branded Edge and Chrome no longer accept those flags (<a href="https://playwright.dev/docs/chrome-extensions">Playwright docs</a>).</li>
+</ul>
+<p>For your everyday profile, the supported path is the one-time manual <em>Load unpacked</em> in the <a href="https://github.com/bassemzouari/ExtensionOps/blob/9e8b6f53a2f6c4ee35ebd08ab5a2ef2547b88e9f/README.md#quick-start-about-10-minutes">README quick start</a>.</p>
+<h2 id="tests">Tests</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Shows</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tests/e2e/strict_enrollment.py</code></td>
+<td>A CDP-only load does not survive a strict restart. Explicit same-ID recovery restores the worker and its storage marker. <code>--require-durable</code> turns the negative into a failure.</td>
+</tr>
+<tr>
+<td><code>tests/e2e/strict_enrollment.py --fixture-reload --fixture-startup --require-durable</code></td>
+<td>A management reload before shutdown makes enrollment survive the restart.</td>
+</tr>
+<tr>
+<td><code>tests/e2e/restart_verified_enrollment.py [--installed]</code></td>
+<td>The atomic enrollment contract (lease continuity, competing manager refusal, exact journal, one tested and one further restart, wrong-digest refusal and cleanup). Fresh challenges independently prove actual synthetic worker execution after the atomic operation and after the further restart, with marker continuity across that further restart. The atomic operation does not wait for application initialization during its internal reload/restart; it does not prove that earlier boot writes completed or survived. A separate real synthetic worker/profile uses current-session load and explicit management reload, then verified shutdown/reopen, to verify durable storage with an observed boot before each subsequent mutation, unchanged marker and exact 1/2/3/4 boot prefix. <code>--fixture-start-delay-ms 3000</code> exercises slow fixture initialization without changing runtime behavior.</td>
+</tr>
+<tr>
+<td><code>tests/e2e/transactional_deployment.py</code></td>
+<td>Staging, activation, rollback and recovery against a real worker, with browser restarts and disable/enable.</td>
+</tr>
+<tr>
+<td><code>tests/unit/test_enrollment_*.py</code>, <code>test_browser_review.py</code></td>
+<td>Journal ordering, binding, uncertain outcomes, spawn and shutdown failures, and junction refusal, without a browser.</td>
+</tr>
+</tbody>
+</table></div>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ExtensionOps/blob/9e8b6f53a2f6c4ee35ebd08ab5a2ef2547b88e9f/docs/enrollment-guarantees.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#commands">Commands</a></li><li><a href="#what-load-guarantees">What load guarantees</a></li><li><a href="#restart-verified-enrollment">Restart-verified enrollment</a></li><li><a href="#why-not-headed-automation-or-policy-installs">Why not headed automation or policy installs</a></li><li><a href="#tests">Tests</a></li></ul></aside></div></body></html>

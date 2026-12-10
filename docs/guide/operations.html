@@ -1,0 +1,122 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Operations and recovery · ExtensionOps v0.3.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ExtensionOps<span>DOCUMENTATION</span></a><span class="version">v0.3.0 · release snapshot</span><a href="https://github.com/bassemzouari/ExtensionOps/releases/tag/v0.3.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a href="deployment.html">Deployment workflow</a></li><li><a href="installation.html">Side-by-side installation</a></li><li><a href="operational-diagnosis.html">Operational diagnosis</a></li><li><a aria-current="page" href="operations.html">Operations and recovery</a></li><li><a href="security.html">Security and support</a></li><li><a href="enrollment-guarantees.html">Isolated enrollment tests</a></li></ul><h2>Architecture and reference</h2><ul><li><a href="architecture.html">Architecture and guarantees</a></li><li><a href="managed-mcp.html">Managed deployment MCP</a></li><li><a href="release-packaging.html">Release packaging</a></li></ul><h2>Experimental and historical</h2><ul><li><a href="application-lifecycle.html">Experimental lifecycle hooks</a></li><li><a href="legacy-migration.html">Legacy migration</a></li><li><a href="design-review.html">Historical design review</a></li><li><a href="security-review.html">Scoped security review</a></li><li><a href="stable-release-program.html">Proposed stable release program</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><h1 id="operations-and-troubleshooting">Operations and troubleshooting</h1>
+<p>Commands are shown for a source checkout (<code>python extensionops.py ...</code>). On a <a href="installation.html">side-by-side installation</a>, use the stable root command instead. It always runs the active release through its installer:</p>
+<div class="sourceCode" id="cb1"><pre tabindex="0" role="region" aria-label="Code example" class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="va">$ROOT</span> <span class="op">=</span> <span class="st">&quot;C:\DevTools\ExtensionOps&quot;</span>                   <span class="co"># your installation root</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a>python <span class="op">-</span>B <span class="va">$ROOT</span>\extensionops<span class="op">.</span><span class="fu">py</span> status               <span class="co"># installer status</span></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>python <span class="op">-</span>B <span class="va">$ROOT</span>\extensionops<span class="op">.</span><span class="fu">py</span> deploy status LABEL  <span class="co"># any payload command</span></span></code></pre></div>
+<p>The root command forwards <code>stage</code>, <code>deploy</code>, <code>bridge</code>, <code>mcp</code>, <code>isolated</code>, <code>application</code>, <code>migration</code> and <code>adoption</code> to <code>install-release.py run</code>. It forwards every other command, such as <code>status</code>, <code>doctor</code>, <code>activate</code>, <code>repair</code> and <code>reconcile</code>, to the installer itself.</p>
+<p>Installed release files refuse to run any other way. Don't run a file under <code>ROOT\releases\</code>, import it, or point test fixtures at it. To test a release, extract its archive to your own directory and use a separate <code>EXTENSIONOPS_HOME</code>.</p>
+<h2 id="routine-update">Routine update</h2>
+<div class="sourceCode" id="cb2"><pre tabindex="0" role="region" aria-label="Code example" class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a>python extensionops<span class="op">.</span><span class="fu">py</span> deploy status LABEL                       <span class="co"># idle</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a>python extensionops<span class="op">.</span><span class="fu">py</span> stage LABEL <span class="op">--</span>source BUILD_DIR <span class="op">[</span>--rebind-source<span class="op">]</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>python extensionops<span class="op">.</span><span class="fu">py</span> deploy activate LABEL <span class="op">--</span>timeout <span class="dv">30</span></span></code></pre></div>
+<ul>
+<li><strong><code>stage</code></strong> prepares the candidate next to the live copy and journals it. It changes nothing that Edge can see, so you can review it first and activate later.</li>
+<li><strong><code>--rebind-source</code></strong> is needed when <code>BUILD_DIR</code> is not the directory this identity was first staged from (for example a versioned <code>dist\1.2.3</code>). The extension ID, key, settings and enrollment stay the same.</li>
+<li><strong><code>activate</code></strong> needs the extension's worker connected, which means Edge is running with the extension enabled. If the worker isn't connected or runs an unexpected build, activation returns <code>"state": "staged", "changed": false</code> and touches nothing. Fix that, then retry.</li>
+<li><strong><code>committed</code></strong> means the new worker acknowledged the exact build.</li>
+<li><strong><code>rolled_back</code></strong> means the candidate didn't come up correctly and the previous build is verified running again.</li>
+<li><strong><code>rollback_pending</code></strong> means the previous build is restored on disk but couldn't be verified yet, usually because the new worker crashed at start-up. Reload the extension in <code>edge://extensions</code> or restart Edge, then run <code>deploy recover LABEL</code>.</li>
+<li><strong>Revert.</strong> To revert a committed build, stage the earlier build directory with <code>--rebind-source</code> and activate it.</li>
+<li><strong>Your own tests.</strong> Runtime acknowledgement proves which build is running, not that it works. Run your own acceptance checks afterwards.</li>
+</ul>
+<p>To discard a staged candidate without activating it, run <code>deploy rollback LABEL</code>. It archives the candidate to <code>history/&lt;tx&gt;-rejected</code> and reports <code>runtime_changed: false</code>.</p>
+<h2 id="reload-without-a-new-build">Reload without a new build</h2>
+<p>Use <code>doctor --all</code> to obtain the verified current deployment build, then run <code>deploy reload LABEL --build EXACT_CURRENT_BUILD --timeout 30</code> through the same supported launcher. It requires a connected worker on that exact build and no unresolved deployment, migration, lifecycle or reload operation. No artifact is staged or replaced. Reload may interrupt application operations; quiesce them first. A runtime receipt is not application-level acceptance. If dispatch is interrupted, inspect <code>doctor --all</code> and run <code>deploy recover LABEL</code> for a retained request. An <code>acknowledged</code> recovery is historical evidence, not proof of current connectivity; <code>expired_uncertain</code> exits nonzero. Never retry an uncertain reload blindly. No new MCP mutation grant is exposed.</p>
+<h2 id="when-something-refuses">When something refuses</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Message or symptom</th>
+<th>Meaning</th>
+<th>Action</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Staged update pending; activate or roll back before another stage</code></td>
+<td>A candidate is already staged or an activation was interrupted</td>
+<td><code>deploy status LABEL</code>, then <code>deploy activate</code>, <code>deploy rollback</code> or <code>deploy recover</code></td>
+</tr>
+<tr>
+<td><code>activation_error: Extension worker is not connected ...; nothing changed</code></td>
+<td>Edge isn't running, the extension is disabled, or the profile isn't open</td>
+<td>Open Edge with the extension enabled, check <code>bridge status --id ID</code>, and retry <code>deploy activate</code></td>
+</tr>
+<tr>
+<td><code>activation_error: Unexpected running build ...; nothing changed</code></td>
+<td>The running build is neither the live build nor the staged one (for example the extension was loaded from another directory)</td>
+<td>Check the path in <code>edge://extensions</code> matches <code>deploy</code>'s <code>path</code></td>
+</tr>
+<tr>
+<td><code>Deployment busy</code></td>
+<td>Another command holds this deployment's lock</td>
+<td>Wait for it. The lock is released automatically if its process dies.</td>
+</tr>
+<tr>
+<td><code>Deployment identity/source mismatch</code></td>
+<td><code>--source</code> differs from the identity's recorded directory</td>
+<td>Check the label, then add <code>--rebind-source</code></td>
+</tr>
+<tr>
+<td><code>Unreconciled transaction</code> / <code>Unreconciled prior request; run bridge recover or deploy recover</code></td>
+<td>An earlier command was interrupted</td>
+<td><code>deploy recover LABEL</code> (or <code>bridge recover --id ID</code> for a standalone reload)</td>
+</tr>
+<tr>
+<td><code>Prior reload still pending; retry recovery after expiry</code></td>
+<td>A reload request hasn't expired yet (at most 120 s)</td>
+<td>Retry <code>deploy recover</code> after it expires</td>
+</tr>
+<tr>
+<td><code>Development worker disconnected; no GUI fallback</code></td>
+<td>Recovery needs the worker, which isn't connected</td>
+<td>Start Edge with the extension enabled, then retry</td>
+</tr>
+<tr>
+<td><code>Installed release files run only through the installer</code></td>
+<td>A file under <code>ROOT\releases\</code> was started directly</td>
+<td>Use <code>python -B ROOT\extensionops.py ...</code></td>
+</tr>
+<tr>
+<td><code>No active release in ROOT</code></td>
+<td>The installation has no selected version</td>
+<td><code>install-release.py ... activate VERSION --expect-generation N</code></td>
+</tr>
+<tr>
+<td>Installer <code>status</code> exits 1 and <code>unverified</code> names the active release</td>
+<td>A payload differs from its receipt, usually stray <code>__pycache__</code></td>
+<td>Inspect the listed paths, then <code>repair VERSION</code>. For modified or missing files add <code>--archive</code> and the receipted <code>--sha256</code>.</td>
+</tr>
+<tr>
+<td><code>Interrupted or active execution; reconcile before mutation</code></td>
+<td>A launcher ended without completing</td>
+<td><code>reconcile</code>. It names any surviving launcher, payload process, profile lease or unreadable process, and changes nothing until they're gone. Run it at the same elevation as the runs.</td>
+</tr>
+<tr>
+<td><code>Profile busy or stale lock: inspect before recovery</code>, or <code>reconcile</code> names <code>profile_lease:LABEL.lock</code></td>
+<td>An isolated session couldn't verify that Edge shut down, so it kept the profile lease</td>
+<td>In the state directory's <code>edge-extension-profiles</code>, check that the <code>pid</code> in <code>LABEL.lock\owner.json</code> is not running and that no <code>msedge.exe</code> command line names that profile. Only then move (don't delete) <code>LABEL.lock</code> out of the state directory, keep it as evidence, and rerun <code>reconcile</code>.</td>
+</tr>
+<tr>
+<td><code>Installation in use</code> after about 10 s</td>
+<td>Another installer action holds the lock</td>
+<td>Retry. Don't delete <code>installation.lock</code>.</td>
+</tr>
+<tr>
+<td><code>doctor</code> reports <code>staging_directory</code> retained while <code>deploy status</code> is idle</td>
+<td>A <code>stage</code> was killed mid-copy</td>
+<td>The directory is inert; delete it.</td>
+</tr>
+</tbody>
+</table></div>
+<p><code>repair</code> moves unexpected files into <code>ROOT\quarantine</code>, and <code>reconcile</code> moves records into <code>ROOT\reconciled</code>. Both keep evidence. Neither terminates processes or changes deployment, channel or migration journals.</p>
+<p><code>doctor --all</code> is read-only and bounded. For each deployment it reports the artifact digest, registration, heartbeat age, recorded host process, and any retained journal or request. A fresh heartbeat shows that the native host is connected. It doesn't show that the application is healthy. See <a href="operational-diagnosis.html">operational-diagnosis.md</a> for every field.</p>
+<h2 id="retiring-a-deployment">Retiring a deployment</h2>
+<div class="sourceCode" id="cb3"><pre tabindex="0" role="region" aria-label="Code example" class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a>python extensionops<span class="op">.</span><span class="fu">py</span> bridge retire <span class="op">--</span>id ID <span class="op">--</span>confirm</span></code></pre></div>
+<p>This removes the native host registration and its channel state. Remove the extension in <code>edge://extensions</code> yourself; ExtensionOps never removes it from a personal profile. You can delete <code>deployments\LABEL</code> afterwards.</p>
+<h2 id="changing-the-extensionops-release-installations-only">Changing the ExtensionOps release (installations only)</h2>
+<div class="sourceCode" id="cb4"><pre tabindex="0" role="region" aria-label="Code example" class="sourceCode powershell"><code class="sourceCode powershell"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a>python <span class="op">-</span>B EXTRACTED\scripts\install-release<span class="op">.</span><span class="fu">py</span> <span class="op">--</span>root <span class="va">$ROOT</span> install <span class="op">--</span>archive ARCHIVE <span class="op">--</span>sha256 SHA256</span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a>python <span class="op">-</span>B <span class="va">$ROOT</span>\extensionops<span class="op">.</span><span class="fu">py</span> status                       <span class="co"># note &quot;generation&quot;</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a>python <span class="op">-</span>B <span class="va">$ROOT</span>\extensionops<span class="op">.</span><span class="fu">py</span> activate NEW_VERSION <span class="op">--</span>expect-generation N</span></code></pre></div>
+<p>Selection is refused while any deployment, channel, lifecycle, migration or profile operation is pending. To roll back, activate the previous verified version with the new generation number. Selection changes neither runtime state nor enrolled native hosts.</p>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ExtensionOps/blob/9e8b6f53a2f6c4ee35ebd08ab5a2ef2547b88e9f/docs/operations.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#routine-update">Routine update</a></li><li><a href="#reload-without-a-new-build">Reload without a new build</a></li><li><a href="#when-something-refuses">When something refuses</a></li><li><a href="#retiring-a-deployment">Retiring a deployment</a></li><li><a href="#changing-the-extensionops-release-installations-only">Changing the ExtensionOps release (installations only)</a></li></ul></aside></div></body></html>

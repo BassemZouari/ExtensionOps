@@ -1,0 +1,253 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Historical design review · ExtensionOps v0.3.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ExtensionOps<span>DOCUMENTATION</span></a><span class="version">v0.3.0 · release snapshot</span><a href="https://github.com/bassemzouari/ExtensionOps/releases/tag/v0.3.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a href="deployment.html">Deployment workflow</a></li><li><a href="installation.html">Side-by-side installation</a></li><li><a href="operational-diagnosis.html">Operational diagnosis</a></li><li><a href="operations.html">Operations and recovery</a></li><li><a href="security.html">Security and support</a></li><li><a href="enrollment-guarantees.html">Isolated enrollment tests</a></li></ul><h2>Architecture and reference</h2><ul><li><a href="architecture.html">Architecture and guarantees</a></li><li><a href="managed-mcp.html">Managed deployment MCP</a></li><li><a href="release-packaging.html">Release packaging</a></li></ul><h2>Experimental and historical</h2><ul><li><a href="application-lifecycle.html">Experimental lifecycle hooks</a></li><li><a href="legacy-migration.html">Legacy migration</a></li><li><a aria-current="page" href="design-review.html">Historical design review</a></li><li><a href="security-review.html">Scoped security review</a></li><li><a href="stable-release-program.html">Proposed stable release program</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><div class="callout"><strong>Scope and status</strong><p>This section records experimental or compatibility-only interfaces, historical reviews, or proposed release gates. Read the status in each source guide; none establishes a stable 1.0 or comprehensive security certification.</p></div><h1 id="design-review">Design review</h1>
+<p>This review was written for 0.2.0-rc.9 in December 2026. It records what ExtensionOps must do and the alternatives considered. It explains why it is built the way it is, what went wrong in production, and what is still limited. Mechanics are in <a href="architecture.html">architecture.md</a>.</p>
+<h2 id="requirements">Requirements</h2>
+<ol type="1">
+<li><strong>Update in place.</strong> Replace the code of an unpacked extension inside a browser profile that is in use, without restarting the browser, clicking through browser UI or creating a new profile.</li>
+<li><strong>Know what is running.</strong> Report the build that is actually executing, not the build that was copied.</li>
+<li><strong>Never silently treat an unknown state as success.</strong> After a failed or interrupted update, the previous build is running, or the tool says exactly what is uncertain and how to resolve it.</li>
+<li><strong>Safe for automated callers.</strong> A script or AI agent can update one named extension but can't load arbitrary code, register hosts or touch other extensions.</li>
+<li><strong>No interference.</strong> No foreground windows, no input injection and no remote debugging of the personal profile.</li>
+</ol>
+<h2 id="alternatives">Alternatives</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Meets</th>
+<th>Fails</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Dev servers with live reload (WXT, CRXJS, Plasmo, vite-plugin-web-extension)</td>
+<td>1 within their own browser, partly 2</td>
+<td>Start a dedicated browser profile (fresh by default) or need an injected dev client and a running server. They don't verify which build started. <a href="https://wxt.dev/guide/essentials/config/browser-startup">WXT browser startup</a>, <a href="https://github.com/aklinker1/vite-plugin-web-extension/discussions/109">vite-plugin-web-extension discussion</a></td>
+</tr>
+<tr>
+<td><code>web-ext run --target chromium</code></td>
+<td>1 in a launched browser</td>
+<td>Launches the browser itself, with a temporary profile by default. There's no Edge-specific target. <a href="https://extensionworkshop.com/documentation/develop/web-ext-command-reference">web-ext reference</a></td>
+</tr>
+<tr>
+<td><code>--load-extension</code></td>
+<td>1 at startup only</td>
+<td>Needs a browser restart. Branded Chrome ignores it from version 137. <a href="https://groups.google.com/a/chromium.org/g/chromium-extensions/c/1-g8EFx2BBY">Chromium announcement</a></td>
+</tr>
+<tr>
+<td>CDP <code>Extensions.loadUnpacked</code>, Playwright</td>
+<td>1, 2</td>
+<td>Need <code>--remote-debugging-pipe</code> and full browser control. Chrome 136+ refuses remote debugging for the default profile directory, which conflicts with 5. <a href="https://developer.chrome.com/blog/remote-debugging-port">Chrome blog</a>, <a href="https://groups.google.com/a/chromium.org/g/chromium-extensions/c/tACReR62YPs">CDP announcement</a></td>
+</tr>
+<tr>
+<td><em>Load unpacked</em>, then <em>Reload</em> in <code>edge://extensions</code></td>
+<td>1</td>
+<td>Fails 2, 3 and 5. <a href="https://learn.microsoft.com/en-IE/microsoft-edge/extensions-chromium/getting-started/extension-sideloading">Edge sideloading</a></td>
+</tr>
+<tr>
+<td>Localhost WebSocket or HTTP polling from the worker</td>
+<td>1, 2</td>
+<td>Needs a running server, <code>host_permissions</code> or CSP changes for localhost, and any local process can connect.</td>
+</tr>
+<tr>
+<td><strong>Native messaging to the extension's own worker, which calls <code>chrome.runtime.reload()</code></strong></td>
+<td>1–5</td>
+<td>Windows registry registration, one manual <em>Load unpacked</em>, and the worker stays alive while connected.</td>
+</tr>
+</tbody>
+</table></div>
+<p>The <code>chrome.management</code> API can't reload another extension, and <code>developerPrivate</code> isn't available to ordinary extensions. Only the extension itself can reload itself, so the trigger has to reach its worker. Native messaging is the supported channel from a local program to one exact extension ID (<code>allowed_origins</code>). It needs no listening port and no extra host permissions, and the browser starts the host on demand.</p>
+<h2 id="decisions">Decisions</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Decision</th>
+<th>Why</th>
+<th>Cost</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fixed manifest <code>key</code> per deployment</td>
+<td>The extension ID, its storage and its native host registration survive every update</td>
+<td>The staged copy differs from the release build (key, name suffix, permissions). It is development-only.</td>
+</tr>
+<tr>
+<td>One native host registration per extension ID, refused if already present</td>
+<td><code>allowed_origins</code> limits the host to one extension, and two state roots can't claim the same ID</td>
+<td>One HKCU key per enrolled extension. <code>bridge retire</code> removes it.</td>
+</tr>
+<tr>
+<td>Request bound to boot ID, nonce, build and expiry</td>
+<td>An old worker, a replayed request or a late reload can't satisfy a new activation</td>
+<td>Small JSON mailbox protocol in <code>Host.cs</code> and <code>dev-reload.js</code></td>
+</tr>
+<tr>
+<td>Commit only after a fresh worker reports the expected build</td>
+<td>Copying files proves nothing about what runs</td>
+<td>Activation needs the browser running with the extension enabled</td>
+</tr>
+<tr>
+<td>Journal plus digest verification for every transition</td>
+<td>Two renames aren't atomic, so recovery must accept any layout it can verify</td>
+<td><code>transaction.py</code> is the largest core module</td>
+</tr>
+<tr>
+<td><strong>Stage inert, swap at activation</strong> (new in rc.9)</td>
+<td>Before rc.9, <code>stage</code> swapped the live directory immediately. Pages opened from disk could load new files under the old manifest, and an activation with Edge closed discarded the candidate and left <code>rollback_pending</code>. Now <code>stage</code> never touches the live copy, and activation checks the worker before changing anything.</td>
+<td>Recovery must also accept journals from the old layout. A unit test covers this.</td>
+</tr>
+<tr>
+<td>No storage snapshots</td>
+<td>Restoring <code>chrome.storage</code> needs extension cooperation and can lose user data</td>
+<td>Rolling back code with a changed storage format is the application's problem. The experimental lifecycle hooks exist for this.</td>
+</tr>
+<tr>
+<td>The installer is optional; installed payloads refuse direct entry (rc.9)</td>
+<td>Running a receipted payload with a bare interpreter caused the outage below. A stable root command makes the supported route the short one.</td>
+<td>Fixtures and tests must extract archives to their own directory</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="component-assessment">Component assessment</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Component</th>
+<th>Decision</th>
+<th>Reason</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stager, transactions, native channel, doctor</td>
+<td>Core; keep</td>
+<td>They meet requirements 1–3 and 5, with real-Edge evidence.</td>
+</tr>
+<tr>
+<td>MCP adapter</td>
+<td>Optional; keep</td>
+<td>Thin. It meets requirement 4 with exact per-deployment grants and no staging or registration tools.</td>
+</tr>
+<tr>
+<td>Isolated headless Edge manager</td>
+<td>Test harness; keep</td>
+<td>The only way to test real reloads and browser restarts without a personal profile. It uses CDP over a pipe on profiles it owns.</td>
+</tr>
+<tr>
+<td>Side-by-side installer and execution leases</td>
+<td>Optional; keep</td>
+<td>Needed where other automation depends on ExtensionOps during upgrades. It caused the incident below and was repaired, not removed.</td>
+</tr>
+<tr>
+<td>Application lifecycle and migration protocol</td>
+<td>Experimental; keep, frozen</td>
+<td>One real deployment depends on it. It adds code paths only for deployments that opt in through <code>extensionops-lifecycle.json</code>.</td>
+</tr>
+<tr>
+<td>Legacy adoption</td>
+<td>Compatibility; keep, frozen</td>
+<td>An adopted deployment in production still resolves through its adoption record. It can be removed once that deployment is re-enrolled from a normal state root.</td>
+</tr>
+<tr>
+<td>Retired personal-GUI and store-review stubs, focus-policy test</td>
+<td><strong>Removed</strong></td>
+<td>They were inert refusal stubs kept only for history. Git history keeps them.</td>
+</tr>
+<tr>
+<td>Application-specific acceptance records and tests</td>
+<td><strong>Removed</strong></td>
+<td>They documented private projects, not ExtensionOps. The generic suites cover the same mechanisms.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="incident-installed-release-integrity-refusal-2026-12-01">Incident: installed-release integrity refusal (2026-12-01)</h2>
+<p><strong>What happened.</strong> Every <code>install-release.py status</code> and <code>run</code> refused with <code>Release file mismatch: src/extensionops/__pycache__/...pyc</code>. No update or diagnosis was possible, though enrolled extensions kept working because native hosts run from the state directory.</p>
+<p><strong>Cause.</strong> An application's qualification script ran the installed payload's <code>extensionops.py</code> directly with a bare interpreter and its own <code>EXTENSIONOPS_HOME</code>, bypassing <code>install-release.py run</code>. The launcher started child modules without <code>-B</code>, so Python wrote bytecode next to the receipted sources. The seven <code>.pyc</code> files were faithful compilations of their sources: contamination, not tampering. The integrity check was right to refuse, because CPython loads a matching cached <code>.pyc</code> even under <code>-B</code>.</p>
+<p><strong>Amplifiers.</strong></p>
+<ul>
+<li><code>status</code> aborted on the first damaged release.</li>
+<li>There was no supported repair.</li>
+<li>A failed isolated run left an execution record that blocked every managed operation.</li>
+</ul>
+<p><strong>Fixes.</strong></p>
+<ul>
+<li>rc.7–rc.8:
+<ul>
+<li>every entry point runs bytecode-free;</li>
+<li><code>status</code> reports per release;</li>
+<li><code>repair</code> quarantines extra files and restores only from the receipted archive;</li>
+<li><code>reconcile</code> retires interrupted records only with positive process evidence;</li>
+<li>a clean isolated failure leaves no record.</li>
+</ul></li>
+<li>rc.9 removes the route itself. Installed payloads refuse direct entry before any import or effect, and the root gets a version-independent command, <code>python -B ROOT\extensionops.py &lt;command&gt;</code>.</li>
+</ul>
+<p><strong>Lesson.</strong> Detection and repair weren't enough while the wrong route was also the easiest one. The supported route now has to be both the shortest and the only one that works.</p>
+<h2 id="stabilization-review-findings-rc9">Stabilization review findings (rc.9)</h2>
+<p>These come from an independent architecture review plus our own verification. "Confirmed" means it was reproduced or shown in code.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Finding</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>D1</td>
+<td>Confirmed: an activation while Edge was closed restored the old artifact and discarded the candidate, leaving <code>rollback_pending</code></td>
+<td><strong>Fixed.</strong> Activation checks the worker first and changes nothing if it is absent. Unit and real-Edge tests cover it.</td>
+</tr>
+<tr>
+<td>D2</td>
+<td>Confirmed: <code>stage</code> swapped the live directory before activation</td>
+<td><strong>Fixed.</strong> Deferred swap.</td>
+</tr>
+<tr>
+<td>D3</td>
+<td>Confirmed: Ctrl+C during <code>install-release.py run</code> could kill the launcher before it released its execution lease</td>
+<td><strong>Fixed.</strong> The launcher defers SIGINT while its child runs. Unit test added.</td>
+</tr>
+<tr>
+<td>D4</td>
+<td>A malformed deployment entry makes standalone <code>bridge</code> commands in that state root fail</td>
+<td>Kept deliberately (fails closed). <code>doctor</code> names the entry.</td>
+</tr>
+<tr>
+<td>D5</td>
+<td>Some messages used internal vocabulary</td>
+<td>Partly fixed: stage and activation messages now say what to do.</td>
+</tr>
+<tr>
+<td>D6</td>
+<td>The native host's reader thread exits on a persistent I/O error reading an application request</td>
+<td>Not changed. Only the experimental application protocol uses it, the read already retries, and the worker reconnects within 2 s.</td>
+</tr>
+<tr>
+<td>D7</td>
+<td><code>deploy status</code> takes the deployment lock</td>
+<td>Kept. It never reports a torn state; during activation it says <code>Deployment busy</code>.</td>
+</tr>
+<tr>
+<td>D8</td>
+<td>A stage killed mid-copy leaves an unjournaled <code>staging-*</code> directory</td>
+<td>Documented. It is inert; <code>doctor</code> reports it and it may be deleted when <code>deploy status</code> is idle.</td>
+</tr>
+<tr>
+<td>H1</td>
+<td>Hypothetical: a late reload from a timed-out activation could race the rollback reload</td>
+<td>Not reproduced. Each request is boot-bound and single-use, and rollback verification requires a fresh boot on the old build.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="remaining-limitations">Remaining limitations</h2>
+<ul>
+<li>Windows and Edge only. The registry key, host binary and locks are Windows-specific.</li>
+<li>Same-user hostile processes are outside the security boundary.</li>
+<li>A worker that throws at start-up can't receive a reload. The previous build is restored on disk, but the browser needs a manual reload, which leaves the deployment <code>rollback_pending</code>.</li>
+<li>An open native port keeps the MV3 worker alive, so idle-suspension bugs can hide during development.</li>
+<li>Importing an installed payload as a library is refused, but CPython has already cached the first imported module by then. <code>status</code> detects it and <code>repair</code> removes it.</li>
+<li>The personal-profile <em>Load unpacked</em> step is manual and isn't covered by CI. Isolated tests load the extension through CDP instead.</li>
+<li>Hosted CI depends on GitHub Windows runners. The restart-verified enrollment test has needed wider timing margins (rc.7, rc.9).</li>
+</ul>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ExtensionOps/blob/9e8b6f53a2f6c4ee35ebd08ab5a2ef2547b88e9f/docs/design-review.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#requirements">Requirements</a></li><li><a href="#alternatives">Alternatives</a></li><li><a href="#decisions">Decisions</a></li><li><a href="#component-assessment">Component assessment</a></li><li><a href="#incident-installed-release-integrity-refusal-2026-12-01">Incident: installed-release integrity refusal (2026-12-01)</a></li><li><a href="#stabilization-review-findings-rc9">Stabilization review findings (rc.9)</a></li><li><a href="#remaining-limitations">Remaining limitations</a></li></ul></aside></div></body></html>

@@ -1,0 +1,90 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Scoped security review · ExtensionOps v0.3.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ExtensionOps<span>DOCUMENTATION</span></a><span class="version">v0.3.0 · release snapshot</span><a href="https://github.com/bassemzouari/ExtensionOps/releases/tag/v0.3.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a href="deployment.html">Deployment workflow</a></li><li><a href="installation.html">Side-by-side installation</a></li><li><a href="operational-diagnosis.html">Operational diagnosis</a></li><li><a href="operations.html">Operations and recovery</a></li><li><a href="security.html">Security and support</a></li><li><a href="enrollment-guarantees.html">Isolated enrollment tests</a></li></ul><h2>Architecture and reference</h2><ul><li><a href="architecture.html">Architecture and guarantees</a></li><li><a href="managed-mcp.html">Managed deployment MCP</a></li><li><a href="release-packaging.html">Release packaging</a></li></ul><h2>Experimental and historical</h2><ul><li><a href="application-lifecycle.html">Experimental lifecycle hooks</a></li><li><a href="legacy-migration.html">Legacy migration</a></li><li><a href="design-review.html">Historical design review</a></li><li><a aria-current="page" href="security-review.html">Scoped security review</a></li><li><a href="stable-release-program.html">Proposed stable release program</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><div class="callout"><strong>Scope and status</strong><p>This section records experimental or compatibility-only interfaces, historical reviews, or proposed release gates. Read the status in each source guide; none establishes a stable 1.0 or comprehensive security certification.</p></div><h1 id="independent-review-record">Independent review record</h1>
+<p>This is a development-stage review record, not a certification or complete penetration test.</p>
+<h2 id="installer-review">Installer review</h2>
+<p>A scoped independent AI-assisted source review found two concrete installer correctness defects: verification after publication could strand an invalid installed release, and a child could survive launcher termination after the installation lock was released. The fixes verify staging before publication and retain a durable execution marker after interrupted dispatch. Failure-injection and real process-termination regressions cover both cases. The marker requires explicit reconciliation; it does not automatically prove descendants have stopped.</p>
+<h2 id="native-bridge-review">Native bridge review</h2>
+<p>An independent AI-assisted source review examined bridge.py, Host.cs and dev-reload.js under the cooperative local Windows account threat model. The agent had source-only context and no filesystem, terminal or tool permissions. It completed normally.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Implemented correction</th>
+<th>Regression</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>An interrupted receipt/unlink sequence could downgrade a durable acknowledged outcome</td>
+<td>Validate an exact matching historical receipt and finish unlink without overwriting the observed result</td>
+<td>Receipt recovery after simulated interruption and disconnection; invalid receipt refusal</td>
+</tr>
+<tr>
+<td>Generic permission denial could falsely indicate a live lease</td>
+<td>Probe the native Windows sharing violation code through CreateFileW; unknown access failures are not connected status and block retirement</td>
+<td>Simulated access-denied and sharing-violation results; actual native lease</td>
+</tr>
+<tr>
+<td>Host ignored retirement marker after startup</td>
+<td>Suppress dispatch during retirement while preserving the live host lease; recheck immediately before dispatch</td>
+<td>Real framed native host test with retirement marker and expired request</td>
+</tr>
+<tr>
+<td>Slow atomic publication restarted the wait timeout</td>
+<td>Start the monotonic deadline before publication; retain bounded expiry reconciliation</td>
+<td>Injected slow publication using a deterministic clock</td>
+</tr>
+</tbody>
+</table></div>
+<p>A recovered historical acknowledgement records a previously observed event, not current connectivity. The retirement marker is cooperative admission/dispatch coordination, not a guarantee that an already-dispatched message can be canceled. Native file and registry operations are not race-free against a hostile same-user process. Wall-clock changes can still affect expiry; the bounded monotonic wait does not claim a power-loss or distributed-time guarantee.</p>
+<h2 id="deployment-transaction-and-registry-lifecycle-review">Deployment transaction and registry lifecycle review</h2>
+<p>A further independent AI-assisted source review examined transaction.py and lifecycle.py with source-only context, no tools and no edit permissions. It completed normally and identified two crash/recovery defects:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Correction</th>
+<th>Regression</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A refused retirement could resume after interruption between marker removal and journal clearing</td>
+<td>Persist a canceling phase before either cleanup operation; recovery of that phase preserves the exact registration</td>
+<td>Fault injection before and after marker removal</td>
+</tr>
+<tr>
+<td>Truthy nonboolean runtime receipts could advance a journal into a phase whose stricter completion check would always fail</td>
+<td>Require an actual boolean true before persisting committing or rollback_verified</td>
+<td>Inject integer 1 into activation and rollback receipts; verify recovery remains possible</td>
+</tr>
+</tbody>
+</table></div>
+<p>These fixes address cooperative operation and process interruption. They do not make registry and file updates atomic against other same-user processes.</p>
+<h2 id="isolated-browser-adapter-review">Isolated browser adapter review</h2>
+<p>An independent AI-assisted source-only review completed with no tools or edits. It identified three defects in the browser adapter and profile lease.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Finding</th>
+<th>Correction</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unchanged manifest version and enabled state could be mistaken for successful reload</td>
+<td>Require a distinct observable service-worker target for the exact extension ID; report worker-target evidence separately from native runtime verification</td>
+</tr>
+<tr>
+<td>Root process exit alone could release a profile lease while browser children still use the profile</td>
+<td>Require graceful root exit and repeated Windows process inventory checks for profile-associated Edge processes; retain lease on abnormal or unconfirmed shutdown; acknowledge close only after lease release</td>
+</tr>
+<tr>
+<td>A failed lock owner write could mask its error and strand an empty lock</td>
+<td>Remove only the newly created empty lock; preserve partial ownership data and the original error</td>
+</tr>
+</tbody>
+</table></div>
+<p>Browser-process inventory uses a read-only local Windows query, not foreground UI. It detects exact profile path references and direct children, refuses unavailable or unknown process observations, and never returns unrelated browser command lines. It is a conservative observation, not Windows Job Object containment or exhaustive descendant proof. An abnormal exit may leave a lease requiring manual inspection. A new worker target is observable evidence of restart, not an application-level build acknowledgement; prefer the native bridge for runtime verification. Unobservable service-worker reloads are refused rather than claiming success.</p>
+<h2 id="remaining-review">Remaining review</h2>
+<p>The scoped installer, native bridge, transaction, registry lifecycle and browser adapter reviews do not substitute for review of migration execution or the release supply chain. Disposable namespace cutover and rollback acceptance are documented separately. Live legacy migration, including application data preservation, remains unverified and is not authorized by a read-only assessment. No public release or live runtime cutover follows solely from this record.</p>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ExtensionOps/blob/9e8b6f53a2f6c4ee35ebd08ab5a2ef2547b88e9f/docs/security-review.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#installer-review">Installer review</a></li><li><a href="#native-bridge-review">Native bridge review</a></li><li><a href="#deployment-transaction-and-registry-lifecycle-review">Deployment transaction and registry lifecycle review</a></li><li><a href="#isolated-browser-adapter-review">Isolated browser adapter review</a></li><li><a href="#remaining-review">Remaining review</a></li></ul></aside></div></body></html>

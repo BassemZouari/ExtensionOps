@@ -1,0 +1,192 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Architecture and guarantees · ExtensionOps v0.3.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ExtensionOps<span>DOCUMENTATION</span></a><span class="version">v0.3.0 · release snapshot</span><a href="https://github.com/bassemzouari/ExtensionOps/releases/tag/v0.3.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a href="deployment.html">Deployment workflow</a></li><li><a href="installation.html">Side-by-side installation</a></li><li><a href="operational-diagnosis.html">Operational diagnosis</a></li><li><a href="operations.html">Operations and recovery</a></li><li><a href="security.html">Security and support</a></li><li><a href="enrollment-guarantees.html">Isolated enrollment tests</a></li></ul><h2>Architecture and reference</h2><ul><li><a aria-current="page" href="architecture.html">Architecture and guarantees</a></li><li><a href="managed-mcp.html">Managed deployment MCP</a></li><li><a href="release-packaging.html">Release packaging</a></li></ul><h2>Experimental and historical</h2><ul><li><a href="application-lifecycle.html">Experimental lifecycle hooks</a></li><li><a href="legacy-migration.html">Legacy migration</a></li><li><a href="design-review.html">Historical design review</a></li><li><a href="security-review.html">Scoped security review</a></li><li><a href="stable-release-program.html">Proposed stable release program</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><h1 id="architecture-and-guarantees">Architecture and guarantees</h1>
+<p>ExtensionOps manages development deployments of unpacked MV3 extensions in an Edge profile that is already in use. This page covers the components, the state they own, the transaction model, and the evidence behind each guarantee. <a href="design-review.html">design-review.md</a> explains why it is built this way.</p>
+<h2 id="responsibilities">Responsibilities</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Layer</th>
+<th>Responsibility</th>
+<th>Modules</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Core</strong></td>
+<td>Stable identity and staging, the native reload channel, journaled activation with rollback and recovery, read-only diagnosis</td>
+<td><code>stage.py</code>, <code>transaction.py</code>, <code>bridge.py</code>, <code>lifecycle.py</code>, <code>channel_lock.py</code>, <code>windows_paths.py</code>, <code>application_policy.py</code>, <code>doctor.py</code>, <code>src/native-host/Host.cs</code>, <code>dev-reload.js</code></td>
+</tr>
+<tr>
+<td>Optional: agents</td>
+<td>Local stdio MCP server with exact per-deployment grants</td>
+<td><code>mcp_adapter.py</code>, <code>migration_mcp.py</code></td>
+</tr>
+<tr>
+<td>Optional: test harness</td>
+<td>Disposable headless Edge profiles over a CDP pipe, and restart-verified enrollment</td>
+<td><code>src/browsers/*.cjs</code></td>
+</tr>
+<tr>
+<td>Optional: release management</td>
+<td>Side-by-side verified installation of ExtensionOps itself</td>
+<td><code>scripts/install-release.py</code>, <code>scripts/execution-leases.py</code>, <code>scripts/package-release.py</code>, <code>scripts/root-launcher.py</code>, <code>release_route.py</code></td>
+</tr>
+<tr>
+<td>Experimental</td>
+<td>Cooperative application lifecycle hooks (prepare, resume, migration)</td>
+<td><code>application.py</code>, <code>migration*.py</code>, <code>forward_recovery.py</code></td>
+</tr>
+<tr>
+<td>Compatibility</td>
+<td>Adoption of deployments created by the predecessor tool</td>
+<td><code>adoption_cli.py</code>, <code>handoff.py</code>, <code>legacy_guard.py</code>, <code>ownership.py</code>, <code>scripts/plan-legacy-migration.py</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>These stay outside ExtensionOps: building and testing the extension (use your own build system), application-level health checks, browser UI automation, CI, and publishing to an extension store.</p>
+<p>The core consults the other layers in only three ways:</p>
+<ul>
+<li>When it lists or locks a deployment, it checks for an <code>adoption.json</code> marker (<code>ownership.record</code>).</li>
+<li>When it stages or rolls back, it reads an optional <code>extensionops-lifecycle.json</code> declaration (<code>application_policy.py</code>).</li>
+<li>It refuses to touch a deployment whose journal belongs to a migration.</li>
+</ul>
+<p>All other adoption and migration code runs only for deployments that use it. The native host and worker module also carry the experimental application protocol. They never use it unless an application-lifecycle command creates a request.</p>
+<h2 id="how-an-update-works">How an update works</h2>
+<pre tabindex="0" role="region" aria-label="Code example"><code>stage ──► deployments/LABEL/staging-&lt;tx&gt;/   (candidate, inert)
+            transaction.json  phase=staged
+activate ─► worker connected and running a known build?  ── no ─► unchanged (&quot;staged&quot;, changed=false)
+            │ yes
+            ▼ phase=activating
+            extension/ → previous/,  staging-&lt;tx&gt;/ → extension/
+            request.json {nonce, boot, build, expires}  ─► Host.exe ─► worker: chrome.runtime.reload()
+            new worker reports {boot ≠ old, ack = nonce, build = expected}?
+              ├─ yes ─► phase=committing ─► previous/ archived to history/ ─► committed
+              └─ no  ─► restore previous/ ─► reload old build and verify ─► rolled_back
+                                            (no worker to verify) ─► rollback_pending</code></pre>
+<ul>
+<li><strong>Identity.</strong> On the first <code>stage</code>, Node generates an RSA key. The manifest <code>key</code> makes the extension ID <code>sha256(key)[:32]</code> mapped to <code>a</code>–<code>p</code>, so the ID never changes between builds. The label is pinned to its source directory. Using a different directory requires <code>--rebind-source</code>, which catches a mistyped label.</li>
+<li><strong>Staging.</strong> <code>stage</code> copies the build and computes a tree digest over sorted paths and file hashes. It appends <code> [Local Dev LABEL]</code> to the name and adds the key and the <code>nativeMessaging</code> and <code>storage</code> permissions. It wraps the service worker with an entry file that imports the original worker and <code>local-dev-reload.js</code>. After first enrollment, subsequent staging leaves the live artifact unchanged.</li>
+<li><strong>Native channel.</strong> <code>bridge provision</code> writes <code>channels/ID/</code> (a copy of <code>Host.exe</code>, its config and a manifest whose <code>allowed_origins</code> is exactly this extension). It registers the manifest under <code>HKCU\Software\Microsoft\Edge\NativeMessagingHosts\org.extensionops.dev_reload.ID</code>. Provisioning refuses if that key already exists, so two state roots can't claim the same extension. Edge starts the host when the worker connects. The host holds <code>connected.lock</code> exclusively, writes a heartbeat to <code>status.json</code> every second, and delivers a request only to the worker whose boot ID it names, only before <code>expires</code>.</li>
+<li><strong>Verification.</strong> A reload counts as verified only when a fresh worker (a different boot ID) reports the expected nonce and build. Matching the build without a fresh boot, or a fresh boot with the wrong build, doesn't count.</li>
+</ul>
+<h2 id="state">State</h2>
+<p>All state lives under <code>EXTENSIONOPS_HOME</code> (default <code>%LOCALAPPDATA%\ExtensionOps</code>), plus one registry key per enrolled extension.</p>
+<pre tabindex="0" role="region" aria-label="Code example"><code>deployments/LABEL/
+  identity.json        {key, id, source}               stable identity, pinned source
+  staged.json          metadata of the live artifact   build, artifact_sha256, ...
+  extension/           the live artifact Edge loads
+  staging-&lt;tx&gt;/        a staged candidate (until activation)
+  previous/            the prior artifact, only during activation
+  history/&lt;tx&gt;-previous|-rejected/   retained artifacts (not pruned)
+  transaction.json     journal (absent when idle)
+  deployment.lock      byte-range lock, released by the kernel on process death
+channels/ID/           Host.exe, native-host.json, config.json, status.json,
+                       request.json, last-request.json, connected.lock, ...
+lifecycle/ID.json      journal for an interrupted provision or retire
+edge-extension-profiles/   disposable profiles of the isolated test harness</code></pre>
+<p><strong>Locks.</strong> Each deployment has a lock (<code>deployment.lock</code>), and each extension ID has a Windows mutex (<code>Global\ExtensionOps.Channel.v1.ID</code>). Both are released automatically when their process dies. They are always taken in that order. Every mutation re-reads state under the locks. <code>deploy status</code> takes the same locks, so it reports <code>Deployment busy</code> while an activation is running.</p>
+<h2 id="transaction-model">Transaction model</h2>
+<p><code>transaction.json</code> moves through these phases:</p>
+<p><code>prepared → staged → activating → committing</code> (removed on commit), or <code>→ rolling_back → rollback_pending → rollback_verified</code> (removed when done).</p>
+<p><strong>Invariants</strong>, each backed by tests:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Invariant</th>
+<th>Evidence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Staging never changes the live directory or the running worker</td>
+<td>unit <code>test_stage_leaves_live_artifact_untouched</code>; real Edge <code>stage_leaves_live_artifact_and_worker</code></td>
+</tr>
+<tr>
+<td>A missing or unexpected worker leaves every file unchanged; the same candidate can be retried</td>
+<td>unit <code>test_disconnected_activation_changes_nothing_then_retries</code>, <code>test_unexpected_running_build_changes_nothing</code>; real Edge <code>disconnected_activation_changed_nothing</code>, <code>retried_activation_verified</code></td>
+</tr>
+<tr>
+<td>A commit requires an exact runtime receipt (fresh boot, nonce, build)</td>
+<td>unit <code>test_malformed_activation_receipt_rolls_back</code>; real Edge <code>verified_commit</code>, <code>broken_runtime_rejected</code></td>
+</tr>
+<tr>
+<td>Both sides of every rename are digest-verified first</td>
+<td>unit <code>test_tampered_candidate_no_reload</code> and the transaction suite</td>
+</tr>
+<tr>
+<td>An interruption at any phase can be resumed; recovery never replays a reload whose outcome is uncertain</td>
+<td>unit <code>test_interrupted_swap_during_activation_rolls_back</code>, <code>test_interrupted_activation_rolls_back</code>, <code>test_offline_rollback_and_recover</code>, <code>test_channel_recovery</code></td>
+</tr>
+<tr>
+<td>Rolling back a never-activated candidate keeps the runtime untouched</td>
+<td>unit <code>test_rollback_before_activation_keeps_runtime</code>; MCPorter fixture</td>
+</tr>
+<tr>
+<td>Journals written by 0.2.0-rc.8 and earlier (swap at stage) still recover</td>
+<td>unit <code>test_legacy_interrupted_prepare_recovery</code></td>
+</tr>
+<tr>
+<td>Locks are released when their owner dies</td>
+<td>unit <code>test_kernel_lock_process_death</code>, <code>test_mutex_process_death_and_durable_request</code></td>
+</tr>
+<tr>
+<td>An installed release is entered only through its installer</td>
+<td>unit <code>test_release_route</code>; e2e <code>release_integrity.py</code></td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Crash model.</strong> Each <code>rename</code> and each JSON replacement is atomic (write-to-temp, <code>fsync</code>, then <code>os.replace</code>). Two renames together are not atomic. That's why every step records its intent first and recovery accepts any intermediate layout it can verify by digest. This protects against process crashes and kills. It does not guarantee durability across a power loss, and it doesn't protect against hostile edits by another process running as the same user.</p>
+<h2 id="guarantees-and-their-limits">Guarantees and their limits</h2>
+<p>ExtensionOps guarantees that:</p>
+<ul>
+<li>the extension ID is stable;</li>
+<li>a committed build was observed running as a freshly started worker;</li>
+<li>a failed activation restores the previous artifact and either verifies it or reports <code>rollback_pending</code>;</li>
+<li>interrupted commands are resumable, with no request replayed.</li>
+</ul>
+<p>It does <strong>not</strong> guarantee:</p>
+<ul>
+<li>that your application works (run your own tests);</li>
+<li>that the extension's stored data is preserved or restored;</li>
+<li>that Edge keeps an unpacked extension enabled. Edge may disable developer extensions, for example if Developer mode is turned off;</li>
+<li>that a worker which crashed at start-up can be recovered without a manual reload;</li>
+<li>isolation from other programs running as the same Windows user.</li>
+</ul>
+<h2 id="levels-of-evidence">Levels of evidence</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Level</th>
+<th>What it shows</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Unit and failure injection</td>
+<td>Logic, journals, crash points, locks, path safety</td>
+<td><code>tests/unit</code> (Windows; no browser)</td>
+</tr>
+<tr>
+<td>Browser integration</td>
+<td>Real headless Edge, real native messaging, real service worker reloads, browser restarts</td>
+<td><code>tests/e2e/*.py</code>, run in hosted Windows CI</td>
+</tr>
+<tr>
+<td>Installed integration</td>
+<td>The same suites through release archives built from the commit, plus the side-by-side installer</td>
+<td><code>--installed</code>, <code>--shared-state</code> variants</td>
+</tr>
+<tr>
+<td>Application acceptance</td>
+<td>The project's own tests against its deployed build</td>
+<td>Outside ExtensionOps</td>
+</tr>
+<tr>
+<td>Production qualification</td>
+<td>Rehearsal on a copy of the live state, then a guarded switch with rollback</td>
+<td>The operator's procedure (<a href="operations.html">operations.md</a>)</td>
+</tr>
+</tbody>
+</table></div>
+<p>Isolated profiles are loaded through CDP <code>Extensions.loadUnpacked</code>, because a headless test can't click <em>Load unpacked</em>. The personal-profile path uses the same native channel and transaction code. Its one-time manual <em>Load unpacked</em> step isn't automated or tested in CI.</p>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ExtensionOps/blob/9e8b6f53a2f6c4ee35ebd08ab5a2ef2547b88e9f/docs/architecture.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#responsibilities">Responsibilities</a></li><li><a href="#how-an-update-works">How an update works</a></li><li><a href="#state">State</a></li><li><a href="#transaction-model">Transaction model</a></li><li><a href="#guarantees-and-their-limits">Guarantees and their limits</a></li><li><a href="#levels-of-evidence">Levels of evidence</a></li></ul></aside></div></body></html>

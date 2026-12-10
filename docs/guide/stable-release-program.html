@@ -1,0 +1,161 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self';"><title>Proposed stable release program · ExtensionOps v0.3.0</title><link rel="stylesheet" href="../style.css"><script defer src="../search.js"></script></head><body><a class="skip" href="#content">Skip to content</a><header><a class="brand" href="../index.html">ExtensionOps<span>DOCUMENTATION</span></a><span class="version">v0.3.0 · release snapshot</span><a href="https://github.com/bassemzouari/ExtensionOps/releases/tag/v0.3.0">Download release</a></header><div class="layout"><aside class="nav"><label for="find">Find a guide</label><input id="find" type="search" placeholder="Search documentation" autocomplete="off"><p id="result-count" role="status" class="result-count" hidden></p><div id="results" hidden></div><details class="navmenu" open><summary>Browse all guides</summary><nav aria-label="Documentation"><h2>Start here</h2><ul><li><a href="deployment.html">Deployment workflow</a></li><li><a href="installation.html">Side-by-side installation</a></li><li><a href="operational-diagnosis.html">Operational diagnosis</a></li><li><a href="operations.html">Operations and recovery</a></li><li><a href="security.html">Security and support</a></li><li><a href="enrollment-guarantees.html">Isolated enrollment tests</a></li></ul><h2>Architecture and reference</h2><ul><li><a href="architecture.html">Architecture and guarantees</a></li><li><a href="managed-mcp.html">Managed deployment MCP</a></li><li><a href="release-packaging.html">Release packaging</a></li></ul><h2>Experimental and historical</h2><ul><li><a href="application-lifecycle.html">Experimental lifecycle hooks</a></li><li><a href="legacy-migration.html">Legacy migration</a></li><li><a href="design-review.html">Historical design review</a></li><li><a href="security-review.html">Scoped security review</a></li><li><a aria-current="page" href="stable-release-program.html">Proposed stable release program</a></li></ul></nav></details></aside><main id="content" tabindex="-1"><div class="callout"><strong>Scope and status</strong><p>This section records experimental or compatibility-only interfaces, historical reviews, or proposed release gates. Read the status in each source guide; none establishes a stable 1.0 or comprehensive security certification.</p></div><h1 id="stable-release-program">Stable release program</h1>
+<p>Status: proposed engineering contract, not a current stability claim. Baseline: public v0.2.2-preview.1 (<code>d908795f42465230af29a60862923a84d835ca36</code>). The roadmap is gate-driven; no calendar date or version number establishes stability.</p>
+<h2 id="releases-before-10">Releases before 1.0</h2>
+<p>Regular 0.x releases (from v0.3.0) are not previews, but they are not the 1.0 commitment either. Each one requires:</p>
+<ul>
+<li>green hosted Windows CI, including real headless Edge, on the exact release commit;</li>
+<li>a byte-identical rebuild of the source archive;</li>
+<li>unit and disposable browser acceptance from the extracted archive;</li>
+<li>a qualified installed upgrade from, and rollback to, the previous public release, with a live deployment and with repair records present, checked by <code>status</code> and <code>doctor</code>;</li>
+<li>a full-history secret scan;</li>
+<li>a review of the release changes by a reviewer who did not author them, with its scope stated in the release notes (this is not the 1.0 independent security review);</li>
+<li>release notes that list open gates and known refusals;</li>
+<li>after publication, downloaded assets whose digest matches the rebuilt archive and whose manifest commit equals the tag target and the CI-tested commit.</li>
+</ul>
+<p>Hold the release if any gate before publication fails. If the post-publication check fails, mark the release as a pre-release, state the failure in its notes and publish a corrected patch release; never replace assets under an existing tag. Pre-1.0 compatibility follows the <a href="https://github.com/bassemzouari/ExtensionOps/blob/9e8b6f53a2f6c4ee35ebd08ab5a2ef2547b88e9f/README.md#versioning-and-support">README versioning policy</a>. The evidence gates below remain open until met; a 0.x release does not claim them.</p>
+<h2 id="scope-and-compatibility-contract">Scope and compatibility contract</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Tier</th>
+<th>Scope</th>
+<th>Target for 1.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Stable core</td>
+<td><code>stage</code>, <code>deploy activate/reload/status/rollback/recover</code>, <code>bridge provision/status/retire/recover</code>, read-only <code>doctor</code>; native worker reload protocol</td>
+<td>Exact identity, artifact and runtime receipts; recoverable process interruption</td>
+</tr>
+<tr>
+<td>Stable optional</td>
+<td>Local stdio managed MCP; installed root launcher, install/activate/status/repair/reconcile/rollback; isolated development profiles and verified enrollment</td>
+<td>Same core guarantees plus explicit grants, safe upgrades, ownership and cleanup</td>
+</tr>
+<tr>
+<td>Experimental</td>
+<td>Cooperative application prepare/resume, storage-format migration, forward recovery and migration MCP</td>
+<td>No feature expansion; may change or be removed with notice; fail closed and retain state; no general data migration guarantee; explicitly opt-in</td>
+</tr>
+<tr>
+<td>Compatibility</td>
+<td>Legacy adoption and old journals</td>
+<td>Preserve tested recovery and adoption, no silent migration or removal while deployments rely on them</td>
+</tr>
+<tr>
+<td>Out of scope</td>
+<td>Other browsers/platforms, store publishing, building extensions, production application health, arbitrary browser UI automation, hostile same-user isolation, power-loss durability</td>
+<td>No 1.0 commitment</td>
+</tr>
+</tbody>
+</table></div>
+<p>Initial target is Windows 11 x64, locally installed Microsoft Edge Stable, Python 3.12 and Node 22, system .NET Framework C# compiler, a normal user account and local non-reparse NTFS state. Record exact OS build, Edge, Python, Node and compiler versions in each acceptance receipt. Test at least two distinct supported Windows 11 releases and clean environments, plus current and preceding Edge Stable versions where obtainable by supported means. Advertise only combinations actually qualified; later versions are unverified until tested. PowerShell execution policy must permit reviewed scripts without bypass. No assumption of support on Windows 10, ARM64, nonlocal or aliased paths, enterprise policy restrictions, or every Python/Node version newer than the minimum.</p>
+<p>Stable CLI contracts: documented command names and arguments, stdout one JSON object (<code>ok</code>, <code>result</code> or <code>error</code>), documented state and receipt fields and exit behavior; nonzero exit alone does not classify an uncertain operation. Error prose and best-effort stderr diagnostic events are unversioned diagnostics, not parsing interfaces. Additive result fields allowed; incompatible changes require major version and migration instructions. Stable MCP contracts: local stdio, explicit exact grants and stale-transaction/digest guards, documented tool schemas, structured results/denials; no arbitrary process execution. Preserve on-disk contract 3 and supported previous journals via verified upgrade/rollback, or provide an explicit, tested migration before changing formats. Never treat a successful runtime receipt as application health or storage persistence.</p>
+<h2 id="evidence-gates">Evidence gates</h2>
+<p>These are proposed minimum gates; passing a statistical sample is not a proof of reliability. Even 30 independent successes without failure only give an approximate one-sided 95% upper failure-rate bound of 10%; correlated trials provide weaker evidence. Count and preserve failures, environment details and attempt IDs; reruns never erase failures. Expected injected refusals count as success only when their precise safety postconditions hold.</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>Gate</th>
+<th>Required evidence before 1.0</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Correctness and recovery</td>
+<td>Enumerate durable write/rename/lock/mailbox boundaries for stable operations; inject process interruption before/after each relevant boundary, verify idempotent recovery, digest and identity preservation, no replay of uncertain requests and explicit retained state on uncertainty. Use real process termination for representative persisted transitions, not mocks alone.</td>
+</tr>
+<tr>
+<td>Browser and installer reliability</td>
+<td>For each advertised environment, at least 30 consecutive fresh disposable core lifecycle/upgrade/rollback cycles with no unexplained failures, verified native host retirement and cleanup, and a separate fault suite. Include delayed worker initialization, broken worker, lost native connection, restart, nonzero exit, process-inventory failure. Stop and investigate any unexpected failure; never increase timeout or retry blindly.</td>
+</tr>
+<tr>
+<td>Isolation and concurrency</td>
+<td>Exact profile/identity ownership, no personal-profile interaction, wrong identity/nonce/build rejected, stale locks and concurrent operations fail closed; repeat representative concurrent installed commands and verify no unrelated process/registry/state effects.</td>
+</tr>
+<tr>
+<td>Compatibility</td>
+<td>Clean install, manual disposable profile onboarding, normal updates, uninstall/retirement and upgrade/rollback from supported prior release; test short and longer local paths, normal policy, missing prerequisite and corrupted archive; no unsupported blanket claims.</td>
+</tr>
+<tr>
+<td>External usability</td>
+<td>At least two independent users or independent operators on fresh Windows environments follow published instructions with their own or synthetic extensions, without maintainer-specific paths; record failures and fix or document actionable workarounds.</td>
+</tr>
+<tr>
+<td>Security</td>
+<td>Independent scoped native host, path, lock, installer and MCP review; no unresolved critical/high findings within threat model, enforce least privilege, sanitize logs, public vulnerability reporting and secret scanning. Document residual risks.</td>
+</tr>
+<tr>
+<td>Reproducible releases</td>
+<td>CI on exact proposed commit, byte-identical source archive rebuild and manifest, checksummed downloaded asset, clean installed qualification; authenticated provenance or signing decision documented. Preserve all failed attempts and reviewed release notes. Do not claim compiler binaries reproducible.</td>
+</tr>
+<tr>
+<td>Release operations</td>
+<td>Freeze stable scope before RC, explicit compatibility and deprecation policy, regression tests for fixed issues, triaged open blockers, review exact package and post-publication verification; no production promotion without its separate qualification.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="milestones">Milestones</h2>
+<ul>
+<li><strong>Preview hardening:</strong> instrument unresolved shutdown and forward-recovery refusals without weakening guards, add deterministic failure injection, obtain baseline repeatability evidence, inventory crash points, maintain minimal public CI and protections.</li>
+<li><strong>Beta:</strong> finish stable-scope crash/recovery and installation coverage, supported environment matrix, independent clean-machine onboarding, documented CLI/MCP/state contracts and public feedback; keep experimental migration separate.</li>
+<li><strong>Release candidate:</strong> freeze interfaces, close stable-scope blockers, independent security/architecture review and sustained matrix qualification, reproducible release and upgrade/rollback rehearsal.</li>
+<li><strong>1.0:</strong> only after gates have documented evidence, explicit maintainer review and publication approval. Do not require Chrome, Linux/macOS, new migration features or deletion of legacy compatibility to meet 1.0.</li>
+</ul>
+<h2 id="initial-audit-and-work-queue">Initial audit and work queue</h2>
+<p>The public baseline already provides Python transaction journals, Windows path/lock checks, C# native messaging, injected worker protocol, Node owned-profile adapter, installer admission/execution receipts, scoped MCP and deterministic source packages. See the <a href="https://github.com/bassemzouari/ExtensionOps/actions/runs/47263098281/attempts/2">qualified hosted workflow</a> for exact-commit evidence. Passing tests are bounded observations, not general reliability claims. Main risks and next tasks:</p>
+<div class="table-wrap" tabindex="0" role="region" aria-label="Data table"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>Priority</th>
+<th>Finding and acceptance</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>REL-1</td>
+<td>P0</td>
+<td>A graceful root shutdown refusal did not identify deadline versus abnormal exit. Add sanitized root-exit phase diagnostics, deterministic refusal/lease tests and real isolated repetitions; retain the exact lease when uncertain.</td>
+</tr>
+<tr>
+<td>REL-2</td>
+<td>P0</td>
+<td>A compatible fallback refusal followed exact negative health evidence. Existing compound check cannot distinguish missing activation acknowledgement, worker boot change, failed-health observation or hook loss. Instrument exact checked predicates; prove no change in authorization and no replay. Diagnose actual recurrence before changing guards.</td>
+</tr>
+<tr>
+<td>REL-3</td>
+<td>P0</td>
+<td>Journaled operations have many injected interruption tests but no complete mutation-boundary inventory; map each durable effect to a recovery invariant and add missing process-crash cases. Power failure is not established.</td>
+</tr>
+<tr>
+<td>REL-4</td>
+<td>P1</td>
+<td>Profile inventory is conservative, not OS Job Object containment; same-user unknown processes and path aliases may block cleanup. Evaluate evidence, do not relax ownership or kill arbitrary processes.</td>
+</tr>
+<tr>
+<td>REL-5</td>
+<td>P1</td>
+<td>Installed payload admission and state contract require compatibility regression across releases, clean install/upgrade/uninstall and no hidden bytecode. Native binaries are not claimed reproducible.</td>
+</tr>
+<tr>
+<td>REL-6</td>
+<td>P1</td>
+<td>Quick start validated in owned headless profile, not independently in an ordinary user's profile; qualify clean Windows matrix and external walkthrough.</td>
+</tr>
+<tr>
+<td>REL-7</td>
+<td>P1</td>
+<td>Public API/JSON schemas, error taxonomy and docs can drift; enumerate contract and test representative consumers, including MCP denial and transport interruption.</td>
+</tr>
+<tr>
+<td>REL-8</td>
+<td>P1</td>
+<td>CI and reproducible packaging already exist; require green exact-commit checks, explicit review, secret scanning and safe public issue reporting. No untrusted PR secrets or personal fixture artifacts.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="canonical-development-and-release-flow">Canonical development and release flow</h2>
+<p>Develop new changes from public <code>main</code> using focused pull requests and reviewed redistributable source. Require passing exact-commit checks, retain failed qualification evidence, and independently review changes to security-sensitive paths. Use synthetic fixtures only. Do not copy private logs, credentials, personal paths or browser data into commits, issues or CI artifacts. Use hosted Windows/Edge acceptance; Linux static checks do not replace native Windows tests. Keep release qualification separate from deployment. Use the existing deterministic packaging tool for new candidates; never overwrite published assets or move release tags.</p>
+<footer>Version-pinned source documentation · <a href="../LICENSE.txt">MIT license</a> · <a href="https://github.com/bassemzouari/ExtensionOps/blob/9e8b6f53a2f6c4ee35ebd08ab5a2ef2547b88e9f/docs/stable-release-program.md">Original source</a></footer></main><aside class="toc" aria-label="On this page"><h2>On this page</h2><ul><li><a href="#releases-before-10">Releases before 1.0</a></li><li><a href="#scope-and-compatibility-contract">Scope and compatibility contract</a></li><li><a href="#evidence-gates">Evidence gates</a></li><li><a href="#milestones">Milestones</a></li><li><a href="#initial-audit-and-work-queue">Initial audit and work queue</a></li><li><a href="#canonical-development-and-release-flow">Canonical development and release flow</a></li></ul></aside></div></body></html>
