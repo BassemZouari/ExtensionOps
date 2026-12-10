@@ -16,7 +16,7 @@ a Windows 11 compatibility matrix and an independent security review are
 still open. See
 [limitations](#limitations) and [versioning and support](#versioning-and-support).
 
-[Download v0.3.0](https://github.com/bassemzouari/ExtensionOps/releases/tag/v0.3.0) · [Quick start](#quick-start-about-10-minutes) · [Architecture](docs/architecture.md) · [Operational diagnosis](docs/operational-diagnosis.md)
+[Download v0.3.0](https://github.com/bassemzouari/ExtensionOps/releases/tag/v0.3.0) · [Quick start](#quick-start-about-10-minutes) · [Documentation (v0.3.0)](https://bassemzouari.github.io/ExtensionOps/) · [Architecture](docs/architecture.md) · [Operational diagnosis](docs/operational-diagnosis.md)
 
 ## At a glance
 

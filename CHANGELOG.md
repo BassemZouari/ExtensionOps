@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Documentation: link the version-pinned searchable documentation website from the README.
+
 - Documentation: show an observed isolated staging and candidate-discard example; documentation media lives outside the packaged source tree.
 
 - Documentation: add verified release and CI badges and task navigation; retain native Mermaid deployment flow so source-package compatibility is unchanged.
