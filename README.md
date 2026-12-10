@@ -45,6 +45,27 @@ flowchart TD
 
 The diagram summarizes the deployment core, not every transaction or experimental lifecycle operation. See the architecture and limitations for the exact guarantees. ExtensionOps is a developer tool, not a bundler or browser-store deployment service.
 
+<details>
+<summary>Watch an isolated staging and discard example</summary>
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="https://raw.githubusercontent.com/bassemzouari/ExtensionOps/e4fc35c1f3334ae168300f2b806344e424162ccd/staging-demo-final.png">
+  <img src="https://raw.githubusercontent.com/bassemzouari/ExtensionOps/e4fc35c1f3334ae168300f2b806344e424162ccd/staging-demo.gif" alt="ExtensionOps v0.3.0 stages synthetic build 1.0.0, prepares build 1.0.1 with the same extension identity and the original worker unchanged, then discards the candidate. The journal returns to idle; no runtime activation or verification occurs." width="648">
+</picture>
+
+| Observed CLI result | Meaning |
+| --- | --- |
+| Initial build: 1.0.0 | Stable identity created |
+| Candidate: 1.0.1; journal: staged | Original build remains unchanged |
+| Rollback: rolled_back; disk_restored: true | Candidate discarded before activation |
+| runtime_verified: false; journal: idle | No browser enrolled; no runtime claim |
+
+*Actual released v0.3.0 CLI in a disposable synthetic state directory. Selected fields, edited pacing; no real browser enrollment, registry change or activation. Media is stored in the separate [documentation-media tree](https://github.com/bassemzouari/ExtensionOps/tree/e4fc35c1f3334ae168300f2b806344e424162ccd) to preserve the strict source-package allowlist.*
+
+[Static final result](https://raw.githubusercontent.com/bassemzouari/ExtensionOps/e4fc35c1f3334ae168300f2b806344e424162ccd/staging-demo-final.png)
+
+</details>
+
 ## The problem
 
 You develop an extension and want to run each new build in your everyday
