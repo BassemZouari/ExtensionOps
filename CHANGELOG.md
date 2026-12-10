@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Documentation: add verified release and CI badges and task navigation; retain native Mermaid deployment flow so source-package compatibility is unchanged.
+
 ## 0.3.0 - 2026-12-09
 
 First non-preview release. No command or MCP schema changes since 0.2.2-preview.1. State formats are unchanged except for additive fields in `repair` results and records. Installed roots upgrade with `install` and `activate` ([upgrade steps](docs/installation.md#upgrading-and-rolling-back)) and can roll back to 0.2.2-preview.1, including after 0.3.0 has written repair records, which 0.2.2-preview.1 ignores.
