@@ -27,6 +27,14 @@ still open. See
 
 ### Deployment lifecycle
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/overview-dark.svg">
+  <img src="docs/assets/readme/overview-light.svg" alt="Stage an inert candidate and check the connected worker before activation. If ready, swap the build, request reload and verify the expected fresh worker. Commit only on verification; otherwise restore the previous build and verify rollback or retain recovery pending.">
+</picture>
+
+<details>
+<summary>Detailed control flow</summary>
+
 ~~~mermaid
 flowchart TD
     A["Stage candidate"] --> B["Check connected worker"]
@@ -40,6 +48,8 @@ flowchart TD
     I -->|Yes| J["Rollback verified"]
     I -->|No| K["Recovery pending"]
 ~~~
+
+</details>
 
 The diagram summarizes the deployment core, not every transaction or experimental lifecycle operation. See the architecture and limitations for the exact guarantees. ExtensionOps is a developer tool, not a bundler or browser-store deployment service.
 
