@@ -1,5 +1,7 @@
 # ExtensionOps
 
+[![Windows CI](https://github.com/bassemzouari/ExtensionOps/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/bassemzouari/ExtensionOps/actions/workflows/ci.yml) [![Release](https://img.shields.io/github/v/release/bassemzouari/ExtensionOps)](https://github.com/bassemzouari/ExtensionOps/releases/latest) [![License: MIT](https://img.shields.io/badge/license-MIT-007ec6)](LICENSE)
+
 Update an unpacked Manifest V3 extension inside the Microsoft Edge profile you
 already use, from a script or an AI agent, and know whether the new build is
 actually running. If activation fails, restore the previous build and verify
@@ -14,7 +16,7 @@ a Windows 11 compatibility matrix and an independent security review are
 still open. See
 [limitations](#limitations) and [versioning and support](#versioning-and-support).
 
-[Releases](https://github.com/bassemzouari/ExtensionOps/releases) | [Architecture](docs/architecture.md) | [Operational diagnosis](docs/operational-diagnosis.md) | [Windows CI](https://github.com/bassemzouari/ExtensionOps/actions/workflows/ci.yml)
+[Download v0.3.0](https://github.com/bassemzouari/ExtensionOps/releases/tag/v0.3.0) · [Quick start](#quick-start-about-10-minutes) · [Architecture](docs/architecture.md) · [Operational diagnosis](docs/operational-diagnosis.md)
 
 ## At a glance
 
