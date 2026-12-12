@@ -32,7 +32,15 @@ only when necessary.
 
 A guarded adopted workspace's intentional legacy barrier is not counted as
 an ordinary pending deployment. Retained adoption phases, lifecycle entries,
-unassociated channels, and inventory errors remain visible. The doctor does
+unassociated channels, and inventory errors remain visible. The additive JSON
+field `deployment_inventory_complete` means every enumerated deployment identity
+was resolved, not that every artifact or application is healthy. If enumeration
+fails, stops early, or a deployment identity cannot be resolved, unmatched native
+channels appear in `unresolved_channels` instead of `unassociated_channels`.
+Unresolved deployment identities also produce `deployment_identity_unresolved`
+in `inventory_errors`, so existing consumers checking errors remain conservative.
+Treat either incomplete inventory or unresolved association as insufficient
+evidence for retirement. The doctor does
 not certify a journal's recoverability or the safety of a subsequent mutation.
 Follow the existing explicit migration/recovery procedures. Do not retry
 uncertain operations blindly.

@@ -377,6 +377,8 @@ try:
                         and observed[eid]["ownership"]=="adopted_ready"
                         and observed[sibling_id]["ownership"]=="local"
                         and runtime["adoptions"]==[{"extension_id":eid,"phase":"adopted"}]
+                        and runtime["deployment_inventory_complete"]
+                        and not runtime["unresolved_channels"]
                         and not runtime["unassociated_channels"]
                         and not runtime["inventory_errors"])
                     if not structural:break
