@@ -42,8 +42,10 @@ def read(path):
         raise RuntimeError("Invalid metadata JSON") from exc
 
 
-def entries(path):
+def entries(path, *, require_present=False):
     if not wp.existing(path):
+        if require_present:
+            raise FileNotFoundError(path.name)
         return []
     if not path.is_dir():
         raise RuntimeError("Invalid inventory directory")
@@ -282,7 +284,7 @@ def report():
             result["truncated"] = True
             break
         try:
-            items = entries(b.ROOT / name)
+            items = entries(b.ROOT / name, require_present=(name == "deployments"))
             if name == "deployments":
                 for item in items:
                     if time.monotonic() >= deadline:

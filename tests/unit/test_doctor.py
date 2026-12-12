@@ -280,16 +280,36 @@ class DoctorTests(unittest.TestCase):
 
     def test_unavailable_deployments_do_not_certify_unassociated_channels(self):
         real=d.entries
-        def scan(path):
+        def scan(path, **kwargs):
             if path==self.root/"deployments":
                 raise PermissionError("fixture unavailable")
-            return real(path)
+            return real(path, **kwargs)
         with patch.object(d,"entries",side_effect=scan):
             v=d.report()
         self.assertEqual(v["unassociated_channels"],[])
         self.assertEqual(v["unresolved_channels"],[self.eid])
         self.assertFalse(v["deployment_inventory_complete"])
         self.assertIn("deployments_unavailable",v["inventory_errors"])
+
+    def test_missing_deployment_directory_does_not_certify_unassociated_channel(self):
+        (self.root/"deployments").rename(self.root/"retained-deployments")
+        before=self.snapshot()
+        v=d.report()
+        self.assertFalse(v["deployment_inventory_complete"])
+        self.assertEqual(v["unassociated_channels"],[])
+        self.assertEqual(v["unresolved_channels"],[self.eid])
+        self.assertIn("deployments_unavailable",v["inventory_errors"])
+        self.assertEqual(before,self.snapshot())
+
+    def test_existing_empty_deployment_directory_is_complete(self):
+        self.dest.rename(self.root/"retained-fixture")
+        before=self.snapshot()
+        v=d.report()
+        self.assertTrue(v["deployment_inventory_complete"])
+        self.assertEqual(v["unassociated_channels"],[self.eid])
+        self.assertEqual(v["unresolved_channels"],[])
+        self.assertEqual(v["inventory_errors"],[])
+        self.assertEqual(before,self.snapshot())
 
     def test_complete_inventory_classifies_unassociated_channels(self):
         other="a"*32
