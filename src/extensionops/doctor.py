@@ -42,8 +42,10 @@ def read(path):
         raise RuntimeError("Invalid metadata JSON") from exc
 
 
-def entries(path):
+def entries(path, *, require_present=False):
     if not wp.existing(path):
+        if require_present:
+            raise FileNotFoundError(path.name)
         return []
     if not path.is_dir():
         raise RuntimeError("Invalid inventory directory")
@@ -274,6 +276,7 @@ def report():
     result = {"schema": 1, "observed_at": int(time.time()),
               "observation": "non_atomic_read_only",
               "deployments": [], "unassociated_channels": [],
+              "unresolved_channels": [], "deployment_inventory_complete": False,
               "adoptions": [], "lifecycle_entries": [], "inventory_errors": [],
               "truncated": False}
     for name in ("deployments", "channels", "migrations", "lifecycle"):
@@ -281,20 +284,29 @@ def report():
             result["truncated"] = True
             break
         try:
-            items = entries(b.ROOT / name)
+            items = entries(b.ROOT / name, require_present=(name == "deployments"))
             if name == "deployments":
                 for item in items:
                     if time.monotonic() >= deadline:
                         result["truncated"] = True
                         break
                     result["deployments"].append(inspect_deployment(item, deadline))
+                # Missing or unreadable identities cannot establish absence.
+                identities_resolved = all(x["extension_id"] is not None
+                                          for x in result["deployments"])
+                if not identities_resolved:
+                    result["inventory_errors"].append("deployment_identity_unresolved")
+                result["deployment_inventory_complete"] = (
+                    len(result["deployments"]) == len(items) and identities_resolved)
             elif name == "channels":
                 known = {x["extension_id"] for x in result["deployments"]}
                 for item in items:
                     if not b.ID.fullmatch(item.name) or not item.is_dir():
                         result["inventory_errors"].append("invalid_channel_entry")
                     elif item.name not in known:
-                        result["unassociated_channels"].append(item.name)
+                        field = ("unassociated_channels" if result["deployment_inventory_complete"]
+                                 else "unresolved_channels")
+                        result[field].append(item.name)
             elif name == "migrations":
                 for item in items:
                     if not b.ID.fullmatch(item.name) or not item.is_dir():

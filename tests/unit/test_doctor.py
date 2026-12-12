@@ -146,6 +146,7 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(v["deployments"][0]["artifact"],"unverified")
         # A known identity is still associated even when staged metadata is invalid.
         self.assertEqual(v["unassociated_channels"],[])
+        self.assertTrue(v["deployment_inventory_complete"])
         (self.root/"channels"/("a"*32)).mkdir()
         self.assertEqual(d.report()["unassociated_channels"],["a"*32])
 
@@ -238,6 +239,7 @@ class DoctorTests(unittest.TestCase):
         self.assertTrue(report["truncated"])
         self.assertIn("diagnostic_budget_exhausted",report["inventory_errors"])
         self.assertEqual(report["deployments"],[])
+        self.assertFalse(report["deployment_inventory_complete"])
 
     def test_unreadable_subtree_never_certifies_partial_digest(self):
         nested=self.artifact/"unreadable";nested.mkdir()
@@ -261,6 +263,77 @@ class DoctorTests(unittest.TestCase):
         self.assertEqual(reads,1)
         self.assertTrue(doctor_connection_retryable({"state":"uncertain_transition"},{"uncertain_transition"}))
         self.assertFalse(doctor_connection_retryable({"state":"recorded_host_not_running"},{"uncertain_transition"}))
+
+    def test_unknown_deployment_identity_does_not_certify_unassociated_channel(self):
+        bad=self.root/"deployments"/"malformed"
+        bad.mkdir()
+        (bad/"identity.json").write_text("invalid",encoding="utf8")
+        other="a"*32
+        (self.root/"channels"/other).mkdir()
+        before=self.snapshot()
+        v=d.report()
+        self.assertEqual(v["unassociated_channels"],[])
+        self.assertEqual(v["unresolved_channels"],[other])
+        self.assertFalse(v["deployment_inventory_complete"])
+        self.assertIn("deployment_identity_unresolved",v["inventory_errors"])
+        self.assertEqual(before,self.snapshot())
+
+    def test_unavailable_deployments_do_not_certify_unassociated_channels(self):
+        real=d.entries
+        def scan(path, **kwargs):
+            if path==self.root/"deployments":
+                raise PermissionError("fixture unavailable")
+            return real(path, **kwargs)
+        with patch.object(d,"entries",side_effect=scan):
+            v=d.report()
+        self.assertEqual(v["unassociated_channels"],[])
+        self.assertEqual(v["unresolved_channels"],[self.eid])
+        self.assertFalse(v["deployment_inventory_complete"])
+        self.assertIn("deployments_unavailable",v["inventory_errors"])
+
+    def test_missing_deployment_directory_does_not_certify_unassociated_channel(self):
+        (self.root/"deployments").rename(self.root/"retained-deployments")
+        before=self.snapshot()
+        v=d.report()
+        self.assertFalse(v["deployment_inventory_complete"])
+        self.assertEqual(v["unassociated_channels"],[])
+        self.assertEqual(v["unresolved_channels"],[self.eid])
+        self.assertIn("deployments_unavailable",v["inventory_errors"])
+        self.assertEqual(before,self.snapshot())
+
+    def test_existing_empty_deployment_directory_is_complete(self):
+        self.dest.rename(self.root/"retained-fixture")
+        before=self.snapshot()
+        v=d.report()
+        self.assertTrue(v["deployment_inventory_complete"])
+        self.assertEqual(v["unassociated_channels"],[self.eid])
+        self.assertEqual(v["unresolved_channels"],[])
+        self.assertEqual(v["inventory_errors"],[])
+        self.assertEqual(before,self.snapshot())
+
+    def test_complete_inventory_classifies_unassociated_channels(self):
+        other="a"*32
+        (self.root/"channels"/other).mkdir()
+        v=d.report()
+        self.assertTrue(v["deployment_inventory_complete"])
+        self.assertEqual(v["unassociated_channels"],[other])
+        self.assertEqual(v["unresolved_channels"],[])
+
+    def test_partial_deployment_enumeration_is_incomplete(self):
+        (self.root/"deployments"/"second").mkdir()
+        clock=[0]
+        real=d.inspect_deployment
+        def inspect(entry,deadline):
+            observed=real(entry,deadline)
+            clock[0]=deadline+1
+            return observed
+        with patch.object(d.time,"monotonic",side_effect=lambda:clock[0]), \
+                patch.object(d,"inspect_deployment",side_effect=inspect):
+            v=d.report()
+        self.assertEqual(len(v["deployments"]),1)
+        self.assertTrue(v["truncated"])
+        self.assertFalse(v["deployment_inventory_complete"])
+        self.assertIn("diagnostic_budget_exhausted",v["inventory_errors"])
 
     def test_inventory_limit(self):
         with patch.object(d,"MAX_ENTRIES",0):
