@@ -72,6 +72,12 @@ with patch.object(b,'atomic',side_effect=atomic),patch.object(Path,'rename',rena
     if action=='recover':
         with patch.object(tx,'wait_connected',side_effect=RuntimeError('Synthetic disconnected worker')),patch.object(b,'status',return_value={}):
             tx.execute('recover','fixture',5)
+    elif action in ('discard','discard-recover'):
+        def unexpected(*args,**kwargs):
+            print('UNEXPECTED_WORKER_IO',flush=True)
+            raise AssertionError('Discard must not interact with the worker')
+        with patch.object(tx,'wait_connected',side_effect=unexpected),patch.object(b,'status',side_effect=unexpected),patch.object(b,'_reload_locked',side_effect=unexpected):
+            tx.execute('rollback' if action=='discard' else 'recover','fixture',5)
     else:tx.execute('activate','fixture',5)
 raise RuntimeError('Requested interruption was never reached')
 '''
@@ -220,3 +226,55 @@ class TransactionProcessDeathTests(unittest.TestCase):
         )
         for first,reloads,second,layout,expected in cases:
             with self.subTest(first=first,second=second):self.exercise(first,expected,reloads,(second,layout))
+
+    def test_never_activated_discard_process_exit_matrix(self):
+        # Exercise the actual rollback command, not a manually assembled
+        # post-crash layout. No worker observation or reload is permitted.
+        for boundary,interrupt_recovery in (
+                ('staged-rejected',False),
+                ('journal-removed',False),
+                ('staged-rejected',True)):
+            with self.subTest(boundary=boundary,interrupt_recovery=interrupt_recovery):
+                with tempfile.TemporaryDirectory(prefix='eo-discard-crash-') as tmp:
+                    root=Path(tmp); source=root/'source'; source.mkdir()
+                    (source/'manifest.json').write_text(json.dumps({'manifest_version':3,'name':'Discard fixture','version':'1.0','background':{'service_worker':'worker.js'}}),encoding='utf8')
+                    (source/'worker.js').write_text('// original',encoding='utf8')
+                    (root/'channels').mkdir()
+                    with patch.object(st,'ROOT',root/'deployments'),patch.object(tx,'ROOT',root/'deployments'),patch.object(b,'ROOT',root),patch.object(b,'CHANNELS',root/'channels'):
+                        old=st.stage('fixture',source)
+                        channel=root/'channels'/old['id']; channel.mkdir()
+                        dest=tx.deployment_path('fixture')
+                        identity=(dest/'identity.json').read_bytes()
+                        metadata=(dest/'staged.json').read_bytes()
+                        (source/'worker.js').write_text('// candidate',encoding='utf8')
+                        st.stage('fixture',source)
+                        journal=tx.journal(dest); tid=journal['id']
+                        self.run_child(root,dest,journal,boundary,(),'discard')
+                        phase='staged' if boundary=='staged-rejected' else None
+                        self.assert_layout(dest,journal,(phase,'old',None,None,'rejected','old'))
+                        with patch.object(tx,'wait_connected',side_effect=AssertionError('unexpected worker wait')) as wait,patch.object(b,'status',side_effect=AssertionError('unexpected worker status')) as status,patch.object(b,'_reload_locked',side_effect=AssertionError('unexpected reload')) as reload:
+                            if phase:
+                                with self.assertRaisesRegex(RuntimeError,'deploy recover'):
+                                    tx.execute('activate','fixture',5)
+                                if interrupt_recovery:
+                                    self.run_child(root,dest,journal,'journal-removed',(),'discard-recover')
+                                    self.assert_layout(dest,journal,(None,'old',None,None,'rejected','old'))
+                                else:
+                                    result=tx.execute('recover','fixture',5)
+                                    self.assertEqual(result['state'],'rolled_back')
+                                    self.assertIs(result['runtime_changed'],False)
+                                    self.assertIs(result['runtime_verified'],False)
+                                    self.assertEqual(result['verification'],'candidate_never_activated')
+                            self.assertEqual(tx.execute('recover','fixture',5),{'state':'idle'})
+                            wait.assert_not_called(); status.assert_not_called(); reload.assert_not_called()
+                        self.assert_layout(dest,journal,(None,'old',None,None,'rejected','old'))
+                        self.assertEqual((dest/'identity.json').read_bytes(),identity)
+                        self.assertEqual((dest/'staged.json').read_bytes(),metadata)
+                        self.assertEqual(list(channel.iterdir()),[])
+                        (source/'worker.js').write_text('// next candidate',encoding='utf8')
+                        st.stage('fixture',source)
+                        next_journal=tx.journal(dest)
+                        self.assertEqual(next_journal['phase'],'staged')
+                        self.assertNotEqual(next_journal['id'],tid)
+                        tx.verify(dest,dest/'extension',old)
+                        tx.verify(dest,dest/'history'/(tid+'-rejected'),journal['new'])
